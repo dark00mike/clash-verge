@@ -53,3 +53,14 @@
 - 将仓库中的 v3 内容写回 Clash Verge 当前本地订阅，同时把合并配置热加载到运行内核。校验脚本默认打开 v3，显式指定 v4 时仍执行 v4 检查。
 - 合并配置通过 `verge-mihomo -t`。内核显示 v3 的 Cloud Code 健康检查和主备候选，复测时 `美国01` 出站。四条空 POST 探测均通过，OAuth 返回 400，Cloud Code 返回 401。验证范围为加载、策略生效和端点连通，实际对话生成待验证。
 - [本轮 HTML 汇报](../outputs/reports/20261202-1048-rollback-v3.html)
+
+## 20261202-1057-generation-region · 修复实际生成的地区拒绝
+
+- 时间为 2026-12-02 10:57（Asia/Shanghai）。用户提供 Trajectory 和 TraceID，Google 返回 HTTP 400 `FAILED_PRECONDITION`，错误为 `User location is not supported for the API use.`。应用日志在 v4 和回退后的 v3 都有记录。
+- 之前的 OAuth、空 POST、模型列表和 TLS 校验只证明传输及初始化可达。应用生成请求使用 `daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent`，Google 在这一步还会判定地区资格。
+- 保持账号和测试短句一致，经隔离 Mihomo 逐个指定出口。`美国06` 在 Hydrogen Low 返回 `OK`，在 Neon Low 返回同款地区 400。`美国02` 两个模型都返回地区 400。`美国01` 和 `美国04` 初测通过，在重复 Hydrogen Low 请求中间歇返回地区 400。`美国07` 在两个模型都失败，`美国08` 在 Hydrogen Low 失败。`🇺🇸 美国 🄼` 多轮均返回 `OK`。隔离内核记录证实请求走所指定的出口。
+- v5 取代 `20261202-1048-rollback-v3` 的当前默认决定。Antigravity 主备、自动、手动直选和喵子专线只保留 `🇺🇸 美国 🄼`。移除 Antigravity 的飞鸟云专线选项及其组。保留 OAuth 和 Cloud Code 健康检查，其他分流规则沿用 v4。当前本机活动订阅已写回 v5，卡片沿用原显示名。
+- 校验脚本增加 `--generation-model`。选用该参数时，`agy` 使用本机登录态，经隔离代理发一次固定测试短句。脚本判断真实返回和分流路径，并区分地区错误。
+- 线上切至 `🇺🇸 美国 🄼` 后，TUN 和本地代理的 Neon Low、Hydrogen Low 都生成成功。Clash Verge 内核确认最终 v5 只有该候选。桌面端的 Cloud Code 和 AICode 新连接也走同一出口。
+- 最终版使用本机订阅在独立 Mihomo 运行校验脚本，8 个阶段全部通过。Hydrogen Low 返回 `OK`，持久 TLS 6 次无 EOF，YouTube 等规则按预期分流。Ubuntu 连通检查确认走 `DIRECT`，HTTP 响应不在该条路由断言的范围内。
+- [本轮 HTML 汇报](../outputs/reports/20261202-1057-generation-region.html)

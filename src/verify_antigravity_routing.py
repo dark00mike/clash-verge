@@ -4,10 +4,11 @@ End-to-end isolated verification script for Clash Verge / Mihomo Antigravity US 
 Zero side-effects on the running system Clash Verge service (uses isolated temp ports & no TUN).
 
 Usage:
-    python3 src/verify_antigravity_routing.py [yaml_file]
-Default yaml_file: version/双订阅分流-v3.yaml
+    python3 src/verify_antigravity_routing.py [yaml_file] [--generation-model MODEL]
+Default yaml_file: version/双订阅分流-v5.yaml
 """
 
+import argparse
 import http.client
 import http.server
 import json
@@ -26,10 +27,11 @@ import urllib.request
 import yaml
 
 WORKSPACE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_CONFIG = "version/双订阅分流-v3.yaml"
+DEFAULT_CONFIG = "version/双订阅分流-v5.yaml"
 OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 CLOUD_CODE_URL = "https://daily-cloudcode-pa.googleapis.com"
 V4_US_CANDIDATES = ["美国06", "美国02", "美国04", "美国07", "美国08", "🇺🇸 美国 🄼", "🇺🇸 美国 🄳"]
+V5_US_CANDIDATES = ["🇺🇸 美国 🄼"]
 MIHOMO_BIN = "/usr/bin/verge-mihomo"
 AGY_NODE_BIN = "/home/mike/.config/Antigravity/bin/agy-node"
 MIXED_PORT = 28797
@@ -156,6 +158,41 @@ def run_curl(url, proxy_url, timeout=12, head_only=True, extra_args=None, retrie
         time.sleep(0.5)
 
 
+def run_agy_generation(model, proxy_url):
+    """Check one live response using the user's existing agy login."""
+    env = os.environ.copy()
+    for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        env[key] = env[key.lower()] = proxy_url
+    env["NO_PROXY"] = env["no_proxy"] = "127.0.0.1,localhost,::1"
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="agy-verify-") as work_dir:
+            result = subprocess.run(
+                ["agy", "--model", model, "--mode", "plan", "--output-format", "json",
+                 "--print-timeout", "20s", "--log-file", os.path.join(work_dir, "agy.log"),
+                 "--print", "Reply with exactly OK. Do not use tools."],
+                cwd=work_dir, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                text=True, errors="replace", timeout=25,
+            )
+    except subprocess.TimeoutExpired:
+        return "timed out"
+    except OSError:
+        return "unable to launch agy"
+
+    try:
+        reply = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        reply = None
+    if isinstance(reply, dict) and result.returncode == 0 and reply.get("status") == "SUCCESS":
+        answer = reply.get("response")
+        return "success" if isinstance(answer, str) and answer.strip() == "OK" else "unexpected answer"
+
+    error = reply.get("error", "") if isinstance(reply, dict) else ""
+    if "user location is not supported" in f"{error}\n{result.stderr}".casefold():
+        return "region rejected"
+    return "generation failed"
+
+
 def test_persistent_keepalive_connection(host, proxy_port, iterations=6, idle_gap=1.0):
     """Hold one single TLS tunnel over HTTP CONNECT and issue repeated keep-alive requests with idle pauses."""
     conn = http.client.HTTPSConnection("127.0.0.1", proxy_port, timeout=12, context=ssl.create_default_context())
@@ -193,7 +230,11 @@ def start_local_ping_server():
 
 
 def main():
-    target_name = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_CONFIG
+    parser = argparse.ArgumentParser(description="Verify Antigravity routing through an isolated Mihomo instance.")
+    parser.add_argument("yaml_file", nargs="?", default=DEFAULT_CONFIG, help=f"scheme to verify (default: {DEFAULT_CONFIG})")
+    parser.add_argument("--generation-model", metavar="MODEL", help="send one live request using this agy model slug")
+    args = parser.parse_args()
+    target_name = args.yaml_file
     yaml_path = target_name if os.path.isabs(target_name) else os.path.join(WORKSPACE, target_name)
     assert os.path.exists(yaml_path), f"Config not found: {yaml_path}"
     print(f"=== Testing Clash Verge Scheme: {yaml_path} ===\n")
@@ -225,11 +266,17 @@ def main():
         cfg = yaml.safe_load(f)
 
     has_stable_group = "antigravity-miaoz-direct" in cfg.get("proxy-providers", {})
-    stable_cfg = next(
-        (group for group in cfg.get("proxy-groups", []) if group["name"] == "Antigravity 美国稳态主备"),
-        {},
+    groups = {group["name"]: group for group in cfg.get("proxy-groups", [])}
+    stable_cfg = groups.get("Antigravity 美国稳态主备", {})
+    scheme_name = os.path.basename(yaml_path)
+    is_v5_layout = scheme_name == "双订阅分流-v5.yaml" or (
+        scheme_name != "双订阅分流-v4.yaml" and "filter" in groups.get("Antigravity", {})
     )
-    is_v4_layout = os.path.basename(yaml_path) == "双订阅分流-v4.yaml" or "filter" in stable_cfg
+    expected_candidates = None
+    if is_v5_layout:
+        expected_candidates = V5_US_CANDIDATES
+    elif scheme_name == "双订阅分流-v4.yaml" or "filter" in stable_cfg:
+        expected_candidates = V4_US_CANDIDATES
 
     # ------------------------------------------------------------------
     # 2. Launch isolated runtime Mihomo instance
@@ -283,7 +330,7 @@ def main():
             if not ready:
                 sys.exit(1)
 
-            health_check_wait = 10 if is_v4_layout else 7
+            health_check_wait = 10 if expected_candidates else 7
             print(f"  Waiting {health_check_wait}s for startup US-node health checks...")
             time.sleep(health_check_wait)
 
@@ -322,7 +369,8 @@ def main():
                 print(f"  Antigravity 美国稳态主备 now={ag_stable.get('now')} | type={ag_stable.get('type')}")
                 print(f"  Antigravity 美国自动 now={ag_auto.get('now')} | type={ag_auto.get('type')}")
                 print(f"  喵子美国专线 now={mz_us.get('now')} | type={mz_us.get('type')}")
-                print(f"  飞鸟云美国专线 now={fn_grp.get('now')} | type={fn_grp.get('type')}")
+                if fn_grp:
+                    print(f"  飞鸟云美国专线 now={fn_grp.get('now')} | type={fn_grp.get('type')}")
 
                 check(ag_grp.get("now") == "Antigravity 美国稳态主备", f"Antigravity defaults to sticky fallback 'Antigravity 美国稳态主备' (got: {ag_grp.get('now')})")
                 check(ag_stable.get("type") == "Fallback", f"Antigravity 美国稳态主备 is Fallback type (got: {ag_stable.get('type')})")
@@ -330,9 +378,9 @@ def main():
                 check("🇺🇸 美国 🄲" not in ag_auto.get("all", []), "Cloudflare node (🇺🇸 美国 🄲) excluded from Antigravity 美国自动")
                 stable_candidates = ag_stable.get("all", [])
                 stable_now = ag_stable.get("now")
-                if is_v4_layout:
-                    check(stable_candidates == V4_US_CANDIDATES, f"Sticky fallback candidate priority: {stable_candidates}")
-                    check(ag_auto.get("all") == V4_US_CANDIDATES, f"Automatic group candidate list: {ag_auto.get('all')}")
+                if expected_candidates:
+                    check(stable_candidates == expected_candidates, f"Sticky fallback candidate priority: {stable_candidates}")
+                    check(ag_auto.get("all") == expected_candidates, f"Automatic group candidate list: {ag_auto.get('all')}")
                     check(
                         ag_stable.get("testUrl") == OAUTH_TOKEN_URL and ag_stable.get("expectedStatus") == "404"
                         and ag_auto.get("testUrl") == CLOUD_CODE_URL,
@@ -344,11 +392,11 @@ def main():
                         for proxy in provs.get(provider_name, {}).get("proxies", [])
                     }
                     missing_history = [
-                        (name, url) for name in V4_US_CANDIDATES for url in (OAUTH_TOKEN_URL, CLOUD_CODE_URL)
+                        (name, url) for name in expected_candidates for url in (OAUTH_TOKEN_URL, CLOUD_CODE_URL)
                         if not health.get(name, {}).get(url, {}).get("history")
                     ]
                     oauth_alive = [
-                        name for name in V4_US_CANDIDATES if health.get(name, {}).get(OAUTH_TOKEN_URL, {}).get("alive")
+                        name for name in expected_candidates if health.get(name, {}).get(OAUTH_TOKEN_URL, {}).get("alive")
                     ]
                     check(not missing_history, f"Provider histories for OAuth and Cloud Code | missing: {missing_history}")
                     check(oauth_alive and stable_now == oauth_alive[0], f"Fallback selected {stable_now} | OAuth-healthy priority: {oauth_alive}")
@@ -358,6 +406,16 @@ def main():
                         f"Legacy fallback lists the DMIT node first | active: {stable_now}"
                     )
                 check("美国" in (ag_auto.get("now") or ""), f"Antigravity 美国自动 selected live US node: {ag_auto.get('now')}")
+                if is_v5_layout:
+                    expected_selectors = ["Antigravity 美国稳态主备", "Antigravity 美国自动", "喵子美国专线"]
+                    check(
+                        ag_grp.get("all") == expected_selectors + V5_US_CANDIDATES,
+                        f"Antigravity manual options: {ag_grp.get('all')}"
+                    )
+                    check(
+                        "飞鸟云美国专线" not in proxies and mz_us.get("all") == V5_US_CANDIDATES,
+                        f"Manual US line: 喵子 {mz_us.get('all')} | 飞鸟云 line present={bool(fn_grp)}"
+                    )
             else:
                 ag_mz = [p["name"] for p in provs.get("antigravity-miaoz", {}).get("proxies", [])]
                 ag_fn = [p["name"] for p in provs.get("antigravity-feiniaoyun", {}).get("proxies", [])]
@@ -506,6 +564,17 @@ def main():
                     rc == 0 and code == expected_status and route is not None,
                     f"Empty POST {url} -> HTTP {code} (expected {expected_status}) | curl={rc} | chain={route['chain'] if route else 'NONE'}"
                 )
+
+            if args.generation_model:
+                read_new_records()
+                generation = run_agy_generation(args.generation_model, proxy_url)
+                generation_routes, _ = read_new_records()
+                if generation == "success" and not any(
+                    "cloudcode-pa.googleapis.com" in route["dst"] and "Antigravity" in route["chain"]
+                    for route in generation_routes
+                ):
+                    generation = "isolated Antigravity route unconfirmed"
+                check(generation == "success", f"Antigravity generation: {generation}")
 
             # ------------------------------------------------------------------
             # 6. TLS SNI Sniffing Test (Raw IP Connection simulating Chrome DoH)

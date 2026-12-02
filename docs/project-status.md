@@ -1,9 +1,10 @@
 # 当前项目状态
 
 - 项目按需设计和保存 Clash Verge 策略组及分流方案。
-- 最近更新为 2026-12-02 10:48（Asia/Shanghai）。对应讨论 `20261202-1048-rollback-v3`。
-- 用户反馈 v4 下 Google AI 无法回答，已把本机活动订阅、运行内核和校验脚本默认方案恢复为 [双订阅分流 v3](../version/双订阅分流-v3.yaml)。[v4](../version/双订阅分流-v4.yaml)保留对照。
-- Mihomo 配置校验通过。内核确认 Antigravity 已恢复 v3 的 Cloud Code 健康检查和候选顺序，复测时由主备组选择 `美国01`。
-- 回退后 OAuth 和 Cloud Code 在 TUN、本地代理两条路径都收到预期 HTTP 响应。实际对话生成待验证。
-- 校验入口为 `python3 src/verify_antigravity_routing.py`。订阅和 GeoIP 数据仅保存在本机。
-- 远程地址与目录见 [README](../README.md)。回退证据见 [讨论记录](discussion-log.md)和 [HTML 汇报](../outputs/reports/20261202-1048-rollback-v3.html)。
+- 最近更新为 2026-12-02 11:04（Asia/Shanghai）。对应讨论 `20261202-1057-generation-region`。
+- 当前默认和本机运行方案为 [双订阅分流 v5](../version/双订阅分流-v5.yaml)。Antigravity 只使用 `🇺🇸 美国 🄼`。原本地订阅卡片仍显示 `双订阅分流-v3`。
+- 使用同一登录态和固定短句对照生成。`美国06` 在 Gemini 4 Neon Low 返回地区 400，`美国02` 在 Neon Low 和 Hydrogen Low 均返回地区 400。`美国01` 和 `美国04` 在重复测试中也间歇返回地区 400。`🇺🇸 美国 🄼` 在两个模型的重复测试中均通过。
+- 本机 TUN 和本地代理的 Neon Low、Hydrogen Low 生成测试均得到 `OK`，新连接确认经过 `🇺🇸 美国 🄼`。
+- 隔离验证 8 个阶段全部通过，包括 Hydrogen Low 真实生成、持久 TLS 和 YouTube 分流。
+- 验证脚本可用 `--generation-model` 发一次真实请求，并核对请求经过隔离 Antigravity 路由。入口和订阅说明见 [README](../README.md)。
+- 排查证据见 [讨论记录](discussion-log.md)和 [HTML 汇报](../outputs/reports/20261202-1057-generation-region.html)。
