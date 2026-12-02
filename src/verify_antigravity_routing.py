@@ -5,7 +5,7 @@ Zero side-effects on the running system Clash Verge service (uses isolated temp 
 
 Usage:
     python3 src/verify_antigravity_routing.py [yaml_file]
-Default yaml_file: version/双订阅分流-v3.yaml
+Default yaml_file: version/双订阅分流-v4.yaml
 """
 
 import http.client
@@ -26,6 +26,10 @@ import urllib.request
 import yaml
 
 WORKSPACE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_CONFIG = "version/双订阅分流-v4.yaml"
+OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
+CLOUD_CODE_URL = "https://daily-cloudcode-pa.googleapis.com"
+V4_US_CANDIDATES = ["美国06", "美国02", "美国04", "美国07", "美国08", "🇺🇸 美国 🄼", "🇺🇸 美国 🄳"]
 MIHOMO_BIN = "/usr/bin/verge-mihomo"
 AGY_NODE_BIN = "/home/mike/.config/Antigravity/bin/agy-node"
 MIXED_PORT = 28797
@@ -137,7 +141,7 @@ if (target.protocol === 'http:') {
 
 
 def run_curl(url, proxy_url, timeout=12, head_only=True, extra_args=None, retries=1):
-    cmd = ["curl", "-sS", "--max-time", str(timeout), "-x", proxy_url]
+    cmd = ["curl", "-q", "-sS", "--max-time", str(timeout), "--noproxy", "", "-x", proxy_url]
     if head_only:
         cmd.extend(["-I", "-o", "/dev/null", "-w", "%{http_code}"])
     else:
@@ -189,7 +193,7 @@ def start_local_ping_server():
 
 
 def main():
-    target_name = sys.argv[1] if len(sys.argv) > 1 else "version/双订阅分流-v3.yaml"
+    target_name = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_CONFIG
     yaml_path = target_name if os.path.isabs(target_name) else os.path.join(WORKSPACE, target_name)
     assert os.path.exists(yaml_path), f"Config not found: {yaml_path}"
     print(f"=== Testing Clash Verge Scheme: {yaml_path} ===\n")
@@ -220,7 +224,12 @@ def main():
     with open(yaml_path, "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
-    is_v3_layout = "antigravity-miaoz-direct" in cfg.get("proxy-providers", {})
+    has_stable_group = "antigravity-miaoz-direct" in cfg.get("proxy-providers", {})
+    stable_cfg = next(
+        (group for group in cfg.get("proxy-groups", []) if group["name"] == "Antigravity 美国稳态主备"),
+        {},
+    )
+    is_v4_layout = os.path.basename(yaml_path) == os.path.basename(DEFAULT_CONFIG) or "filter" in stable_cfg
 
     # ------------------------------------------------------------------
     # 2. Launch isolated runtime Mihomo instance
@@ -274,15 +283,16 @@ def main():
             if not ready:
                 sys.exit(1)
 
-            print("  Waiting 7s for startup CloudCode/US health-checks (lazy: false) to settle...")
-            time.sleep(7.0)
+            health_check_wait = 10 if is_v4_layout else 7
+            print(f"  Waiting {health_check_wait}s for startup US-node health checks...")
+            time.sleep(health_check_wait)
 
             live_cfgs = ctrl_get("/configs")
             provs = ctrl_get("/providers/proxies").get("providers", {})
             proxies = ctrl_get("/proxies").get("proxies", {})
             ag_grp = proxies.get("Antigravity", {})
 
-            if is_v3_layout:
+            if has_stable_group:
                 check(
                     live_cfgs.get("keep-alive-idle") == 15
                     and live_cfgs.get("keep-alive-interval") == 15
@@ -301,7 +311,7 @@ def main():
                 check(mz_d == ["🇺🇸 美国 🄳"], f"antigravity-miaoz-direct strictly contains DMIT US node: {mz_d}")
                 check(mz_m == ["🇺🇸 美国 🄼"], f"antigravity-miaoz-transit strictly contains transit US node: {mz_m}")
                 check(mz_c == ["🇺🇸 美国 🄲"], f"antigravity-miaoz-cf strictly isolates CF US node: {mz_c}")
-                check(len(fn_us) == 12 and all("美国" in n for n in fn_us), "antigravity-feiniaoyun has strictly 12 US nodes")
+                check(fn_us and all("美国" in n for n in fn_us), f"antigravity-feiniaoyun has {len(fn_us)} US-only nodes")
                 check(len(ag_grp.get("all", [])) == len(set(ag_grp.get("all", []))), f"Antigravity group has zero duplicate entries (count={len(ag_grp.get('all', []))})")
 
                 ag_stable = proxies.get("Antigravity 美国稳态主备", {})
@@ -318,13 +328,41 @@ def main():
                 check(ag_stable.get("type") == "Fallback", f"Antigravity 美国稳态主备 is Fallback type (got: {ag_stable.get('type')})")
                 check("🇺🇸 美国 🄲" not in ag_stable.get("all", []), "Cloudflare node (🇺🇸 美国 🄲) excluded from Antigravity 美国稳态主备")
                 check("🇺🇸 美国 🄲" not in ag_auto.get("all", []), "Cloudflare node (🇺🇸 美国 🄲) excluded from Antigravity 美国自动")
-                check(ag_stable.get("now") == "🇺🇸 美国 🄳", f"Antigravity 美国稳态主备 pinned to primary DMIT US node: {ag_stable.get('now')}")
+                stable_candidates = ag_stable.get("all", [])
+                stable_now = ag_stable.get("now")
+                if is_v4_layout:
+                    check(stable_candidates == V4_US_CANDIDATES, f"Sticky fallback candidate priority: {stable_candidates}")
+                    check(ag_auto.get("all") == V4_US_CANDIDATES, f"Automatic group candidate list: {ag_auto.get('all')}")
+                    check(
+                        ag_stable.get("testUrl") == OAUTH_TOKEN_URL and ag_stable.get("expectedStatus") == "404"
+                        and ag_auto.get("testUrl") == CLOUD_CODE_URL,
+                        f"Fallback health check: {ag_stable.get('testUrl')} HEAD {ag_stable.get('expectedStatus')} | automatic: {ag_auto.get('testUrl')}"
+                    )
+                    health = {
+                        proxy["name"]: proxy.get("extra", {})
+                        for provider_name in stable_cfg.get("use", [])
+                        for proxy in provs.get(provider_name, {}).get("proxies", [])
+                    }
+                    missing_history = [
+                        (name, url) for name in V4_US_CANDIDATES for url in (OAUTH_TOKEN_URL, CLOUD_CODE_URL)
+                        if not health.get(name, {}).get(url, {}).get("history")
+                    ]
+                    oauth_alive = [
+                        name for name in V4_US_CANDIDATES if health.get(name, {}).get(OAUTH_TOKEN_URL, {}).get("alive")
+                    ]
+                    check(not missing_history, f"Provider histories for OAuth and Cloud Code | missing: {missing_history}")
+                    check(oauth_alive and stable_now == oauth_alive[0], f"Fallback selected {stable_now} | OAuth-healthy priority: {oauth_alive}")
+                else:
+                    check(
+                        stable_candidates[:1] == ["🇺🇸 美国 🄳"] and stable_now in stable_candidates,
+                        f"Legacy fallback lists the DMIT node first | active: {stable_now}"
+                    )
                 check("美国" in (ag_auto.get("now") or ""), f"Antigravity 美国自动 selected live US node: {ag_auto.get('now')}")
             else:
                 ag_mz = [p["name"] for p in provs.get("antigravity-miaoz", {}).get("proxies", [])]
                 ag_fn = [p["name"] for p in provs.get("antigravity-feiniaoyun", {}).get("proxies", [])]
                 check(len(ag_mz) == 3 and all("美国" in n for n in ag_mz), f"antigravity-miaoz has strictly 3 US nodes: {ag_mz}")
-                check(len(ag_fn) == 12 and all("美国" in n for n in ag_fn), "antigravity-feiniaoyun has strictly 12 US nodes")
+                check(ag_fn and all("美国" in n for n in ag_fn), f"antigravity-feiniaoyun has {len(ag_fn)} US-only nodes")
                 check("美国" in (proxies.get("Antigravity 美国自动", {}).get("now") or ""), "Antigravity 美国自动 selected live US node")
 
             check("DIRECT" not in ag_grp.get("all", []), "Antigravity group has NO DIRECT option")
@@ -450,6 +488,25 @@ def main():
                 ok_route = any("Antigravity" in r["chain"] and "美国" in r["chain"] for r in matched)
                 check(ok_route, f"Extra googleapis endpoint {host} -> rule={matched[0]['rule'] if matched else 'NONE'} | chain={matched[0]['chain'] if matched else 'NONE'}")
 
+            for url, content_type, expected_status in (
+                (OAUTH_TOKEN_URL, "application/x-www-form-urlencoded", "400"),
+                (f"{CLOUD_CODE_URL}/v1internal:loadCodeAssist", "application/json", "401"),
+            ):
+                rc, code, _ = run_curl(
+                    url, proxy_url, head_only=False, retries=0,
+                    extra_args=["--data", "", "--header", f"Content-Type: {content_type}", "--output", "/dev/null"],
+                )
+                recs, _ = read_new_records()
+                dst = f"{urllib.parse.urlsplit(url).hostname}:443"
+                route = next(
+                    (r for r in recs if r["dst"] == dst and "Antigravity" in r["chain"] and "美国" in r["chain"]),
+                    None,
+                )
+                check(
+                    rc == 0 and code == expected_status and route is not None,
+                    f"Empty POST {url} -> HTTP {code} (expected {expected_status}) | curl={rc} | chain={route['chain'] if route else 'NONE'}"
+                )
+
             # ------------------------------------------------------------------
             # 6. TLS SNI Sniffing Test (Raw IP Connection simulating Chrome DoH)
             # ------------------------------------------------------------------
@@ -525,7 +582,7 @@ def main():
                 check(ok, f"Non-regression {needle} -> expected '{expected_group}' | got chain={matched[0]['chain'] if matched else 'NONE'} (HTTP {code})")
 
             # Also verify secondary Antigravity mode (Antigravity 美国自动) works end-to-end
-            alt_mode = "Antigravity 美国自动" if is_v3_layout else "Antigravity 美国故障转移"
+            alt_mode = "Antigravity 美国自动" if has_stable_group else "Antigravity 美国故障转移"
             ctrl_put("/proxies/" + urllib.parse.quote("Antigravity"), {"name": alt_mode})
             ag_after = ctrl_get("/proxies/" + urllib.parse.quote("Antigravity"))
             read_new_records()

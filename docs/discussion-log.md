@@ -33,3 +33,15 @@
 - 验证：`verge-mihomo -t` 独立校验与本机 Clash Verge 全合并模拟（含 TUN、`Merge.yaml`、`Script.js`）均 3ms 通过；`python3 -B src/verify_antigravity_routing.py version/双订阅分流-v3.yaml` 8 个阶段全部 46 项 100% 通过（主备默认锁定 `🇺🇸 美国 🄳` 出口 `179.255.150.157` US/Los Angeles DMIT，持久 TLS 连接 6/6 无 EOF，自动组切换到 `美国12` 出口 `172.233.149.182` US，`youtubei.googleapis.com` 保持走 `📺 YouTube`）。
 - 附本机客户端配套建议（YAML 之外）：关闭两份远程订阅的后台 `allow_auto_update` 避免任务中途触发核心重载，长任务期间避免手动切节点（或关闭 `auto_close_connection`），并可按需测试纯 TUN 或将 TUN 栈由 `gvisor` 切为 `mixed`。
 - [本轮 HTML 汇报](../outputs/reports/20261124-0952-v3-antigravity-stable.html)
+
+## 20261202-1038-antigravity-oauth · 修复 Antigravity OAuth EOF
+
+- 时间为 2026-12-02 10:38（Asia/Shanghai）。用户报告 `loadCodeAssist` 因 `oauth2.googleapis.com/token` 返回 EOF 而失败。
+- 10:29 的应用日志确认失败发生在 OAuth 换取令牌时。同期 Antigravity 的 Cloud Code 连接经过 v3 首选 `🇺🇸 美国 🄳`。隔离探测中，该节点的 OAuth 与 Cloud Code POST 都超时。10:31 的 AICode 后台请求经过备用 `美国01`，Google 返回地区资格 403。
+- v3 的主备组以 Cloud Code 根路径的 HEAD 响应判断可用，节点记录中没有 OAuth 探测。v4 把主备组的检查改为 OAuth `/token`，使用实测的 HTTP 404 作为 HEAD 探测的成功条件。订阅继续探测 Cloud Code。自动组保留 Cloud Code 测速，主备与自动组使用同一批候选。
+- 首选顺序为 `美国06`、`美国02`、`美国04`、`美国07`、`美国08`、`🇺🇸 美国 🄼`、`🇺🇸 美国 🄳`。`美国06` 的两个 POST 均返回了 Google 响应，且在已测美国出口中 Cloud Code 延迟较低。`🇺🇸 美国 🄳` 保留在末位，等待自身健康检查恢复。Antigravity 的手动节点选项仍可用。
+- 将 v4 热加载到本机正在运行的内核，并写入当前本地订阅文件。原订阅卡片名继续显示 `双订阅分流-v3`。配置保持原有规则、TUN 和 TCP 保活。验证脚本默认指向 v4，并发送两个真实路径的无凭据空 POST，检查 HTTP 400 和 401。
+- 热加载后，两条代理入口各通过三个 OAuth POST 和三个 Cloud Code POST。TUN 与本地代理的连接记录均确认实际链路为 `Antigravity` → `Antigravity 美国稳态主备` → `美国06`。运行内核对 `美国06` 的 OAuth 和 Cloud Code 探测均通过，对 `🇺🇸 美国 🄳` 的两项检查均失败。`agy models` 返回 20 个模型。
+- 使用当前客户端订阅的隔离副本重跑验证脚本，8 个阶段全部通过。主备选 `美国06`，同一 TLS 连接连续六次探测成功，`youtubei.googleapis.com` 仍命中 `📺 YouTube`。仓库本地订阅快照的隔离运行中还观察到主备选 `美国07`，两个 POST 均通过。
+- 切到 `美国06` 后，应用日志在 10:35 记录了新的 `loadCodeAssist` 和 `fetchAvailableModels` 请求。AICode 后台 `FetchConfig` 在切换后仍出现过地区资格 403。当前测试覆盖令牌端点的传输与模型列表。 [Google Antigravity 资格说明](https://antigravity.google/docs/faq)
+- [本轮 HTML 汇报](../outputs/reports/20261202-1038-antigravity-oauth.html)
