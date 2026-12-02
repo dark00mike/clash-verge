@@ -64,3 +64,11 @@
 - 线上切至 `🇺🇸 美国 🄼` 后，TUN 和本地代理的 Neon Low、Hydrogen Low 都生成成功。Clash Verge 内核确认最终 v5 只有该候选。桌面端的 Cloud Code 和 AICode 新连接也走同一出口。
 - 最终版使用本机订阅在独立 Mihomo 运行校验脚本，8 个阶段全部通过。Hydrogen Low 返回 `OK`，持久 TLS 6 次无 EOF，YouTube 等规则按预期分流。Ubuntu 连通检查确认走 `DIRECT`，HTTP 响应不在该条路由断言的范围内。
 - [本轮 HTML 汇报](../outputs/reports/20261202-1057-generation-region.html)
+
+
+## 20261202-1115-profile-name · 同步活动订阅卡片名称
+
+- 时间为 2026-12-02 11:15（Asia/Shanghai）。用户要求让卡片显示名与生效版本一致。
+- 通过 Clash Verge 的订阅编辑界面将活动卡片改名为 `双订阅分流-v5`。界面显示与本地订阅登记均已核对，活动配置文件仍与仓库 v5 字节一致。
+- 内核仍显示 Antigravity 只用 `🇺🇸 美国 🄼`。筛选依据为此前同账号、两个 Gemini 模型的重复生成结果，有效范围为本轮验证。
+- [本轮 HTML 汇报](../outputs/reports/20261202-1115-profile-name.html)
