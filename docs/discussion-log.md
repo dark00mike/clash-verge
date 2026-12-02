@@ -45,3 +45,11 @@
 - 使用当前客户端订阅的隔离副本重跑验证脚本，8 个阶段全部通过。主备选 `美国06`，同一 TLS 连接连续六次探测成功，`youtubei.googleapis.com` 仍命中 `📺 YouTube`。仓库本地订阅快照的隔离运行中还观察到主备选 `美国07`，两个 POST 均通过。
 - 切到 `美国06` 后，应用日志在 10:35 记录了新的 `loadCodeAssist` 和 `fetchAvailableModels` 请求。AICode 后台 `FetchConfig` 在切换后仍出现过地区资格 403。当前测试覆盖令牌端点的传输与模型列表。 [Google Antigravity 资格说明](https://antigravity.google/docs/faq)
 - [本轮 HTML 汇报](../outputs/reports/20261202-1038-antigravity-oauth.html)
+
+## 20261202-1048-rollback-v3 · 恢复 v3
+
+- 时间为 2026-12-02 10:48（Asia/Shanghai）。用户反馈 v4 下 Google AI 无法回答，要求退回上一版。
+- 本次决定取代 `20261202-1038-antigravity-oauth` 中启用 v4 的决定。保留 v4 文件和其提交，当前默认方案恢复 v3。
+- 将仓库中的 v3 内容写回 Clash Verge 当前本地订阅，同时把合并配置热加载到运行内核。校验脚本默认打开 v3，显式指定 v4 时仍执行 v4 检查。
+- 合并配置通过 `verge-mihomo -t`。内核显示 v3 的 Cloud Code 健康检查和主备候选，复测时 `美国01` 出站。四条空 POST 探测均通过，OAuth 返回 400，Cloud Code 返回 401。验证范围为加载、策略生效和端点连通，实际对话生成待验证。
+- [本轮 HTML 汇报](../outputs/reports/20261202-1048-rollback-v3.html)

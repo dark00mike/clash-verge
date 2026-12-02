@@ -18,8 +18,8 @@
 
 ## 策略组方案
 
-- [双订阅分流 v4](version/双订阅分流-v4.yaml)是当前默认方案。Antigravity 主备优先选 `美国06`，用 OAuth `/token` 的 `HEAD` 响应判断连通性。订阅健康检查仍探测 Cloud Code。
-- [双订阅分流 v3](version/双订阅分流-v3.yaml)保留对照。它引入 Antigravity 粘性主备、TCP 保活和 `googleapis.com` 兜底，并保护 `youtubei.googleapis.com` 的 YouTube 分流。
+- [双订阅分流 v3](version/双订阅分流-v3.yaml)是当前默认方案。Antigravity 使用粘性主备和 Cloud Code 健康检查。
+- [双订阅分流 v4](version/双订阅分流-v4.yaml)保留对照。它调整了 Antigravity 主备顺序，并将主备健康检查改为 OAuth `/token`。
 - [双订阅分流 v2](version/双订阅分流-v2.yaml)保留对照（双订阅美国 `url-test` + `sniffer` 方案）。
 - [双订阅分流 v1](version/双订阅分流.yaml)保留对照，部分进程路径规则使用本机路径。
 - 日常方案修改通过 Git 提交保存，正式冻结使用 Git 标签。
@@ -30,7 +30,7 @@
 
 ```bash
 python3 src/verify_antigravity_routing.py
-python3 src/verify_antigravity_routing.py version/双订阅分流-v4.yaml
+python3 src/verify_antigravity_routing.py version/双订阅分流-v3.yaml
 ```
 
 各版本方案通过 Mihomo 数据目录下的 `profiles/` 读取订阅。克隆后，从 Clash Verge 导出对应订阅，按方案中的 provider 路径放回。若本机有备份，`data/subscriptions/飞鸟云.yaml` 对应 `profiles/RTDoapXPR1dR.yaml`，`data/subscriptions/喵子.yaml` 对应 `profiles/RQFkMMru5OhB.yaml`。可从本机 Mihomo 数据目录补齐该版本使用的 GeoIP 文件。订阅原件和 GeoIP 数据只保存在本机，未线上备份。

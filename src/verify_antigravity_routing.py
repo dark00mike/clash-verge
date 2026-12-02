@@ -5,7 +5,7 @@ Zero side-effects on the running system Clash Verge service (uses isolated temp 
 
 Usage:
     python3 src/verify_antigravity_routing.py [yaml_file]
-Default yaml_file: version/双订阅分流-v4.yaml
+Default yaml_file: version/双订阅分流-v3.yaml
 """
 
 import http.client
@@ -26,7 +26,7 @@ import urllib.request
 import yaml
 
 WORKSPACE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_CONFIG = "version/双订阅分流-v4.yaml"
+DEFAULT_CONFIG = "version/双订阅分流-v3.yaml"
 OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 CLOUD_CODE_URL = "https://daily-cloudcode-pa.googleapis.com"
 V4_US_CANDIDATES = ["美国06", "美国02", "美国04", "美国07", "美国08", "🇺🇸 美国 🄼", "🇺🇸 美国 🄳"]
@@ -229,7 +229,7 @@ def main():
         (group for group in cfg.get("proxy-groups", []) if group["name"] == "Antigravity 美国稳态主备"),
         {},
     )
-    is_v4_layout = os.path.basename(yaml_path) == os.path.basename(DEFAULT_CONFIG) or "filter" in stable_cfg
+    is_v4_layout = os.path.basename(yaml_path) == "双订阅分流-v4.yaml" or "filter" in stable_cfg
 
     # ------------------------------------------------------------------
     # 2. Launch isolated runtime Mihomo instance
