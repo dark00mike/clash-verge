@@ -72,3 +72,13 @@
 - 通过 Clash Verge 的订阅编辑界面将活动卡片改名为 `双订阅分流-v5`。界面显示与本地订阅登记均已核对，活动配置文件仍与仓库 v5 字节一致。
 - 内核仍显示 Antigravity 只用 `🇺🇸 美国 🄼`。筛选依据为此前同账号、两个 Gemini 模型的重复生成结果，有效范围为本轮验证。
 - [本轮 HTML 汇报](../outputs/reports/20261202-1115-profile-name.html)
+
+## 20261203-1729-feiniaoyun-sweep · 筛选并启用飞鸟云备援
+
+- 用户要求逐个测试飞鸟云节点，并将稳定的节点加入 Agy。v5 唯一候选喵子 `🇺🇸 美国 🄼` 在本轮前已出现 OAuth 和 Cloud Code EOF。
+- 现有订阅 47 条记录，其中实际节点 41 个、提示 6 条。先测通用 HTTPS、OAuth、Cloud Code，10 个节点三项全部通过。对这 10 个节点做真实生成和持续 TLS 验证，并按当前 Agy 美国出口要求对实际美国候选再测一轮。
+- `美国10`、`日本15` 均通过两轮 Neon Low、Hydrogen Low、三个端点及持续 TLS 检查。两轮 Cloudflare 和 IPinfo 均测得美国出口。`美国09` 第二轮 Neon Low 返回 EOF，未入组。
+- v6 将 Antigravity 主备顺序设为 `美国10` → `日本15`，自动组、手动选择和飞鸟云专线共用两个候选。保留 `日本15` 的订阅原名。合并配置通过 Mihomo 校验，已在本机热加载，活动卡片显示 `双订阅分流-v6`。
+- 本机 TUN 的 Neon Low 和本地代理的 Hydrogen Low 经 `美国10` 真实生成，隔离 Mihomo 模拟主用不可达时切到 `日本15` 并通过请求。
+- 校验脚本增加了 v6 的精确候选核验。隔离环境的原始 DoH 探测失败时，使用 agy-node 按 Agy 路由获取 A 记录，随后继续裸 IP 的 TLS SNI 校验。最终复跑 8 个阶段全部通过。YouTube 和 GitHub 的检查验证了分流命中，测试时部分请求未收到 HTTP 响应。
+- [逐节点实测](../outputs/runs/20261203-1729-feiniaoyun-sweep/run.md) · [本轮 HTML 汇报](../outputs/reports/20261203-1729-feiniaoyun-sweep.html)

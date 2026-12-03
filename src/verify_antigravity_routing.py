@@ -5,12 +5,13 @@ Zero side-effects on the running system Clash Verge service (uses isolated temp 
 
 Usage:
     python3 src/verify_antigravity_routing.py [yaml_file] [--generation-model MODEL]
-Default yaml_file: version/双订阅分流-v5.yaml
+Default yaml_file: version/双订阅分流-v6.yaml
 """
 
 import argparse
 import http.client
 import http.server
+import ipaddress
 import json
 import os
 import re
@@ -27,11 +28,14 @@ import urllib.request
 import yaml
 
 WORKSPACE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_CONFIG = "version/双订阅分流-v5.yaml"
+DEFAULT_CONFIG = "version/双订阅分流-v6.yaml"
 OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 CLOUD_CODE_URL = "https://daily-cloudcode-pa.googleapis.com"
-V4_US_CANDIDATES = ["美国06", "美国02", "美国04", "美国07", "美国08", "🇺🇸 美国 🄼", "🇺🇸 美国 🄳"]
-V5_US_CANDIDATES = ["🇺🇸 美国 🄼"]
+ANTIGRAVITY_CANDIDATES = {
+    4: ["美国06", "美国02", "美国04", "美国07", "美国08", "🇺🇸 美国 🄼", "🇺🇸 美国 🄳"],
+    5: ["🇺🇸 美国 🄼"],
+    6: ["美国10", "日本15"],
+}
 MIHOMO_BIN = "/usr/bin/verge-mihomo"
 AGY_NODE_BIN = "/home/mike/.config/Antigravity/bin/agy-node"
 MIXED_PORT = 28797
@@ -63,6 +67,14 @@ def parse_mihomo_logs(log_text):
         if m:
             records.append(m.groupdict())
     return records
+
+
+def matches_antigravity_chain(chain, candidates):
+    group, _, node = chain.partition("[")
+    if group != "Antigravity" or not node.endswith("]"):
+        return False
+    node = node[:-1]
+    return node in candidates if candidates is not None else "美国" in node
 
 
 def run_agy_node_http(url, proxy_url, timeout=15):
@@ -156,6 +168,48 @@ def run_curl(url, proxy_url, timeout=12, head_only=True, extra_args=None, retrie
         if r.returncode == 0 or attempt == retries:
             return r.returncode, r.stdout.strip(), r.stderr.strip()
         time.sleep(0.5)
+
+
+def first_doh_ipv4(body):
+    try:
+        reply = json.loads(body)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(reply, dict) or reply.get("Status") != 0:
+        return None
+
+    answers = reply.get("Answer")
+    if not isinstance(answers, list):
+        return None
+    for answer in answers:
+        if not isinstance(answer, dict) or answer.get("type") != 1:
+            continue
+        address = answer.get("data")
+        if isinstance(address, str):
+            try:
+                return str(ipaddress.IPv4Address(address))
+            except ipaddress.AddressValueError:
+                continue
+    return None
+
+
+def resolve_google_ipv4(proxy_url):
+    url = "https://dns.google/resolve?name=accounts.google.com&type=A"
+    rc, output, _ = run_curl(url, proxy_url, timeout=10, head_only=False)
+    body, _, status = output.rpartition("\n")
+    if rc == 0 and status == "200":
+        address = first_doh_ipv4(body)
+        if address:
+            return address
+
+    print("  Retrying the DoH lookup through agy-node...")
+    try:
+        result = run_agy_node_http(url, proxy_url)
+    except (OSError, RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError):
+        return None
+    if isinstance(result, dict) and result.get("status") == 200:
+        return first_doh_ipv4(result.get("body"))
+    return None
 
 
 def run_agy_generation(model, proxy_url):
@@ -267,16 +321,18 @@ def main():
 
     has_stable_group = "antigravity-miaoz-direct" in cfg.get("proxy-providers", {})
     groups = {group["name"]: group for group in cfg.get("proxy-groups", [])}
+    selector_cfg = groups.get("Antigravity", {})
     stable_cfg = groups.get("Antigravity 美国稳态主备", {})
-    scheme_name = os.path.basename(yaml_path)
-    is_v5_layout = scheme_name == "双订阅分流-v5.yaml" or (
-        scheme_name != "双订阅分流-v4.yaml" and "filter" in groups.get("Antigravity", {})
-    )
-    expected_candidates = None
-    if is_v5_layout:
-        expected_candidates = V5_US_CANDIDATES
-    elif scheme_name == "双订阅分流-v4.yaml" or "filter" in stable_cfg:
-        expected_candidates = V4_US_CANDIDATES
+    version_match = re.fullmatch(r"双订阅分流-v([2-6])\.yaml", os.path.basename(yaml_path))
+    layout = int(version_match[1]) if version_match else None
+    if layout is None:
+        if selector_cfg.get("use") == ["antigravity-feiniaoyun"] and "飞鸟云美国专线" in selector_cfg.get("proxies", []):
+            layout = 6
+        elif "filter" in selector_cfg:
+            layout = 5
+        elif "filter" in stable_cfg:
+            layout = 4
+    expected_candidates = ANTIGRAVITY_CANDIDATES.get(layout)
 
     # ------------------------------------------------------------------
     # 2. Launch isolated runtime Mihomo instance
@@ -338,6 +394,7 @@ def main():
             provs = ctrl_get("/providers/proxies").get("providers", {})
             proxies = ctrl_get("/proxies").get("proxies", {})
             ag_grp = proxies.get("Antigravity", {})
+            ag_options = ag_grp.get("all", [])
 
             if has_stable_group:
                 check(
@@ -349,26 +406,30 @@ def main():
                 mz_d = [p["name"] for p in provs.get("antigravity-miaoz-direct", {}).get("proxies", [])]
                 mz_m = [p["name"] for p in provs.get("antigravity-miaoz-transit", {}).get("proxies", [])]
                 mz_c = [p["name"] for p in provs.get("antigravity-miaoz-cf", {}).get("proxies", [])]
-                fn_us = [p["name"] for p in provs.get("antigravity-feiniaoyun", {}).get("proxies", [])]
+                fn_candidates = [p["name"] for p in provs.get("antigravity-feiniaoyun", {}).get("proxies", [])]
                 print(f"  antigravity-miaoz-direct ({len(mz_d)}): {mz_d}")
                 print(f"  antigravity-miaoz-transit ({len(mz_m)}): {mz_m}")
                 print(f"  antigravity-miaoz-cf ({len(mz_c)}): {mz_c}")
-                print(f"  antigravity-feiniaoyun ({len(fn_us)}): {fn_us}")
+                print(f"  antigravity-feiniaoyun ({len(fn_candidates)}): {fn_candidates}")
 
                 check(mz_d == ["🇺🇸 美国 🄳"], f"antigravity-miaoz-direct strictly contains DMIT US node: {mz_d}")
                 check(mz_m == ["🇺🇸 美国 🄼"], f"antigravity-miaoz-transit strictly contains transit US node: {mz_m}")
                 check(mz_c == ["🇺🇸 美国 🄲"], f"antigravity-miaoz-cf strictly isolates CF US node: {mz_c}")
-                check(fn_us and all("美国" in n for n in fn_us), f"antigravity-feiniaoyun has {len(fn_us)} US-only nodes")
-                check(len(ag_grp.get("all", [])) == len(set(ag_grp.get("all", []))), f"Antigravity group has zero duplicate entries (count={len(ag_grp.get('all', []))})")
+                if layout == 6:
+                    check(sorted(fn_candidates) == sorted(expected_candidates), f"V6 Feiniaoyun provider candidates: {fn_candidates}")
+                else:
+                    check(fn_candidates and all("美国" in n for n in fn_candidates), f"antigravity-feiniaoyun has {len(fn_candidates)} US-only nodes")
+                check(len(ag_options) == len(set(ag_options)), f"Antigravity group has zero duplicate entries (count={len(ag_options)})")
 
                 ag_stable = proxies.get("Antigravity 美国稳态主备", {})
                 ag_auto = proxies.get("Antigravity 美国自动", {})
                 mz_us = proxies.get("喵子美国专线", {})
                 fn_grp = proxies.get("飞鸟云美国专线", {})
-                print(f"  Antigravity now={ag_grp.get('now')} | all_count={len(ag_grp.get('all', []))}")
+                print(f"  Antigravity now={ag_grp.get('now')} | all_count={len(ag_options)}")
                 print(f"  Antigravity 美国稳态主备 now={ag_stable.get('now')} | type={ag_stable.get('type')}")
                 print(f"  Antigravity 美国自动 now={ag_auto.get('now')} | type={ag_auto.get('type')}")
-                print(f"  喵子美国专线 now={mz_us.get('now')} | type={mz_us.get('type')}")
+                if mz_us:
+                    print(f"  喵子美国专线 now={mz_us.get('now')} | type={mz_us.get('type')}")
                 if fn_grp:
                     print(f"  飞鸟云美国专线 now={fn_grp.get('now')} | type={fn_grp.get('type')}")
 
@@ -378,9 +439,11 @@ def main():
                 check("🇺🇸 美国 🄲" not in ag_auto.get("all", []), "Cloudflare node (🇺🇸 美国 🄲) excluded from Antigravity 美国自动")
                 stable_candidates = ag_stable.get("all", [])
                 stable_now = ag_stable.get("now")
+                auto_now = ag_auto.get("now")
                 if expected_candidates:
                     check(stable_candidates == expected_candidates, f"Sticky fallback candidate priority: {stable_candidates}")
                     check(ag_auto.get("all") == expected_candidates, f"Automatic group candidate list: {ag_auto.get('all')}")
+                    check(auto_now in expected_candidates, f"Automatic group selected an approved candidate: {auto_now}")
                     check(
                         ag_stable.get("testUrl") == OAUTH_TOKEN_URL and ag_stable.get("expectedStatus") == "404"
                         and ag_auto.get("testUrl") == CLOUD_CODE_URL,
@@ -405,16 +468,28 @@ def main():
                         stable_candidates[:1] == ["🇺🇸 美国 🄳"] and stable_now in stable_candidates,
                         f"Legacy fallback lists the DMIT node first | active: {stable_now}"
                     )
-                check("美国" in (ag_auto.get("now") or ""), f"Antigravity 美国自动 selected live US node: {ag_auto.get('now')}")
-                if is_v5_layout:
+                    check("美国" in (auto_now or ""), f"Antigravity 美国自动 selected live US node: {auto_now}")
+                if layout == 5:
                     expected_selectors = ["Antigravity 美国稳态主备", "Antigravity 美国自动", "喵子美国专线"]
                     check(
-                        ag_grp.get("all") == expected_selectors + V5_US_CANDIDATES,
-                        f"Antigravity manual options: {ag_grp.get('all')}"
+                        ag_options == expected_selectors + expected_candidates,
+                        f"Antigravity manual options: {ag_options}"
                     )
                     check(
-                        "飞鸟云美国专线" not in proxies and mz_us.get("all") == V5_US_CANDIDATES,
+                        "飞鸟云美国专线" not in proxies and mz_us.get("all") == expected_candidates,
                         f"Manual US line: 喵子 {mz_us.get('all')} | 飞鸟云 line present={bool(fn_grp)}"
+                    )
+                elif layout == 6:
+                    expected_selectors = ["Antigravity 美国稳态主备", "Antigravity 美国自动", "飞鸟云美国专线"]
+                    check(
+                        ag_options[:len(expected_selectors)] == expected_selectors
+                        and sorted(ag_options[len(expected_selectors):]) == sorted(expected_candidates),
+                        f"Antigravity manual options: {ag_options}"
+                    )
+                    check(
+                        "喵子美国专线" not in proxies and fn_grp.get("all") == expected_candidates
+                        and fn_grp.get("now") in expected_candidates and fn_grp.get("testUrl") == CLOUD_CODE_URL,
+                        f"Manual US line: 飞鸟云 {fn_grp.get('all')} | active: {fn_grp.get('now')} | 喵子 line present={bool(mz_us)}"
                     )
             else:
                 ag_mz = [p["name"] for p in provs.get("antigravity-miaoz", {}).get("proxies", [])]
@@ -423,11 +498,12 @@ def main():
                 check(ag_fn and all("美国" in n for n in ag_fn), f"antigravity-feiniaoyun has {len(ag_fn)} US-only nodes")
                 check("美国" in (proxies.get("Antigravity 美国自动", {}).get("now") or ""), "Antigravity 美国自动 selected live US node")
 
-            check("DIRECT" not in ag_grp.get("all", []), "Antigravity group has NO DIRECT option")
-            check(
-                not any(k in x for x in ag_grp.get("all", []) for k in ("香港", "日本", "狮城", "台湾", "英国", "德国", "印度", "土国")),
-                "Antigravity group has ZERO non-US nodes"
-            )
+            check("DIRECT" not in ag_options, "Antigravity group has NO DIRECT option")
+            if layout != 6:
+                check(
+                    not any(k in x for x in ag_options for k in ("香港", "日本", "狮城", "台湾", "英国", "德国", "印度", "土国")),
+                    "Antigravity group has ZERO non-US nodes"
+                )
 
             # Static audit of PROCESS-PATH-REGEX against all real Antigravity executables on disk
             proc_rule = next((r for r in cfg.get("rules", []) if r.startswith("PROCESS-PATH-REGEX,")), "")
@@ -481,7 +557,7 @@ def main():
             matched_trace = [r for r in recs_trace if "cloudflare.com" in r["dst"]]
             check(trace_kv.get("loc") == "US", f"agy-node actual exit IP country is US (loc={trace_kv.get('loc')}, ip={trace_kv.get('ip')})")
             check(
-                any("ProcessPathRegex" in r["rule"] and "Antigravity" in r["chain"] and "美国" in r["chain"] for r in matched_trace),
+                any("ProcessPathRegex" in r["rule"] and matches_antigravity_chain(r["chain"], expected_candidates) for r in matched_trace),
                 f"agy-node -> cloudflare.com matched ProcessPathRegex -> Antigravity (US): {matched_trace[0]['chain'] if matched_trace else 'NONE'}"
             )
 
@@ -492,7 +568,7 @@ def main():
             matched_geo = [r for r in recs_geo if "ipinfo.io" in r["dst"]]
             check(geo_j.get("country") == "US", f"ipinfo.io confirms US exit ({geo_j.get('city')}, {geo_j.get('region')}, {geo_j.get('country')})")
             check(
-                any("ProcessPathRegex" in r["rule"] and "Antigravity" in r["chain"] for r in matched_geo),
+                any("ProcessPathRegex" in r["rule"] and matches_antigravity_chain(r["chain"], expected_candidates) for r in matched_geo),
                 f"agy-node -> ipinfo.io matched ProcessPathRegex -> Antigravity: {matched_geo[0]['chain'] if matched_geo else 'NONE'}"
             )
 
@@ -534,7 +610,7 @@ def main():
                 rc, code, err = run_curl(url, proxy_url, timeout=12, head_only=True)
                 recs, _ = read_new_records()
                 matched = [r for r in recs if needle in r["dst"]]
-                ok_route = any("Antigravity" in r["chain"] and "美国" in r["chain"] for r in matched)
+                ok_route = any(matches_antigravity_chain(r["chain"], expected_candidates) for r in matched)
                 ok_http = rc == 0 and code.isdigit() and int(code) in (200, 204, 301, 302, 400, 401, 403, 404)
                 detail = f"{needle} -> HTTP {code} | rule={matched[0]['rule'] if matched else 'NONE'} | chain={matched[0]['chain'] if matched else 'NONE'}"
                 check(ok_route and ok_http, detail)
@@ -543,7 +619,7 @@ def main():
                 rc, code, err = run_curl(f"https://{host}", proxy_url, timeout=8, head_only=True)
                 recs, _ = read_new_records()
                 matched = [r for r in recs if host in r["dst"]]
-                ok_route = any("Antigravity" in r["chain"] and "美国" in r["chain"] for r in matched)
+                ok_route = any(matches_antigravity_chain(r["chain"], expected_candidates) for r in matched)
                 check(ok_route, f"Extra googleapis endpoint {host} -> rule={matched[0]['rule'] if matched else 'NONE'} | chain={matched[0]['chain'] if matched else 'NONE'}")
 
             for url, content_type, expected_status in (
@@ -557,7 +633,7 @@ def main():
                 recs, _ = read_new_records()
                 dst = f"{urllib.parse.urlsplit(url).hostname}:443"
                 route = next(
-                    (r for r in recs if r["dst"] == dst and "Antigravity" in r["chain"] and "美国" in r["chain"]),
+                    (r for r in recs if r["dst"] == dst and matches_antigravity_chain(r["chain"], expected_candidates)),
                     None,
                 )
                 check(
@@ -570,7 +646,7 @@ def main():
                 generation = run_agy_generation(args.generation_model, proxy_url)
                 generation_routes, _ = read_new_records()
                 if generation == "success" and not any(
-                    "cloudcode-pa.googleapis.com" in route["dst"] and "Antigravity" in route["chain"]
+                    "cloudcode-pa.googleapis.com" in route["dst"] and matches_antigravity_chain(route["chain"], expected_candidates)
                     for route in generation_routes
                 ):
                     generation = "isolated Antigravity route unconfirmed"
@@ -580,20 +656,7 @@ def main():
             # 6. TLS SNI Sniffing Test (Raw IP Connection simulating Chrome DoH)
             # ------------------------------------------------------------------
             print("\n[6/8] Testing TLS SNI Sniffer (raw IP -> accounts.google.com)...")
-            rc_doh, doh_out, _ = run_curl(
-                "https://dns.google/resolve?name=accounts.google.com&type=A",
-                proxy_url, timeout=10, head_only=False
-            )
-            google_ip = None
-            if rc_doh == 0:
-                try:
-                    j = json.loads(doh_out.rsplit("\n", 1)[0])
-                    for a in j.get("Answer", []):
-                        if a.get("type") == 1:
-                            google_ip = a["data"]
-                            break
-                except Exception:
-                    pass
+            google_ip = resolve_google_ipv4(proxy_url)
             read_new_records()
             if google_ip:
                 s = socket.create_connection(("127.0.0.1", MIXED_PORT), timeout=10)
@@ -608,7 +671,7 @@ def main():
                 matched_sni = [r for r in recs_sni if "accounts.google.com" in r["dst"] or google_ip in r["dst"]]
                 print(f"  Raw IP {google_ip}:443 with SNI accounts.google.com -> HTTP: {tls_resp.splitlines()[0] if tls_resp else 'empty'}")
                 check(
-                    any("Antigravity" in r["chain"] and "美国" in r["chain"] for r in matched_sni),
+                    any(matches_antigravity_chain(r["chain"], expected_candidates) for r in matched_sni),
                     f"TLS SNI sniffer caught raw-IP connection to {google_ip} (SNI accounts.google.com) -> Antigravity (US)"
                 )
             else:
@@ -626,7 +689,7 @@ def main():
             ka_matched = [r for r in ka_recs if "daily-cloudcode-pa.googleapis.com" in r["dst"]]
             check(
                 len(ka_statuses) == 6 and all(st == 404 for st in ka_statuses)
-                and len(ka_matched) == 1 and "Antigravity" in ka_matched[0]["chain"] and "美国" in ka_matched[0]["chain"],
+                and len(ka_matched) == 1 and matches_antigravity_chain(ka_matched[0]["chain"], expected_candidates),
                 f"Single persistent TLS tunnel completed 6/6 keep-alive requests with 0 EOF over {ka_matched[0]['chain'] if ka_matched else 'NONE'} (statuses={ka_statuses})"
             )
 
@@ -650,21 +713,25 @@ def main():
                 ok = any(expected_group in r["chain"] for r in matched)
                 check(ok, f"Non-regression {needle} -> expected '{expected_group}' | got chain={matched[0]['chain'] if matched else 'NONE'} (HTTP {code})")
 
-            # Also verify secondary Antigravity mode (Antigravity 美国自动) works end-to-end
+            # Verify the alternate group and the direct choices offered by v6.
             alt_mode = "Antigravity 美国自动" if has_stable_group else "Antigravity 美国故障转移"
-            ctrl_put("/proxies/" + urllib.parse.quote("Antigravity"), {"name": alt_mode})
-            ag_after = ctrl_get("/proxies/" + urllib.parse.quote("Antigravity"))
-            read_new_records()
-            alt_trace = run_agy_node_http("https://www.cloudflare.com/cdn-cgi/trace", proxy_url)
-            alt_kv = dict(line.split("=", 1) for line in alt_trace["body"].splitlines() if "=" in line)
-            alt_recs, _ = read_new_records()
-            alt_matched = [r for r in alt_recs if "cloudflare.com" in r["dst"]]
-            check(
-                ag_after.get("now") == alt_mode
-                and alt_kv.get("loc") == "US"
-                and any("Antigravity" in r["chain"] and "美国" in r["chain"] for r in alt_matched),
-                f"Secondary mode (Antigravity -> {alt_mode}) verified US exit: ip={alt_kv.get('ip')} loc={alt_kv.get('loc')} chain={alt_matched[0]['chain'] if alt_matched else 'NONE'}"
-            )
+            option_checks = [(alt_mode, expected_candidates)]
+            if layout == 6:
+                option_checks.extend((candidate, [candidate]) for candidate in expected_candidates)
+            selector_path = "/proxies/" + urllib.parse.quote("Antigravity")
+            for option, candidates in option_checks:
+                ctrl_put(selector_path, {"name": option})
+                ag_after = ctrl_get(selector_path)
+                read_new_records()
+                trace = run_agy_node_http("https://www.cloudflare.com/cdn-cgi/trace", proxy_url)
+                exit_info = dict(line.split("=", 1) for line in trace["body"].splitlines() if "=" in line)
+                trace_records, _ = read_new_records()
+                route = next((r for r in trace_records if "cloudflare.com" in r["dst"]), None)
+                check(
+                    ag_after.get("now") == option and exit_info.get("loc") == "US"
+                    and route is not None and matches_antigravity_chain(route["chain"], candidates),
+                    f"Antigravity option {option} verified US exit: ip={exit_info.get('ip')} loc={exit_info.get('loc')} chain={route['chain'] if route else 'NONE'}"
+                )
 
         finally:
             local_srv.shutdown()
