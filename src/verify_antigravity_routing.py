@@ -5,7 +5,7 @@ Zero side-effects on the running system Clash Verge service (uses isolated temp 
 
 Usage:
     python3 src/verify_antigravity_routing.py [yaml_file] [--generation-model MODEL]
-Default yaml_file: version/双订阅分流-v6.yaml
+Default yaml_file: version/双订阅分流-v7.yaml
 """
 
 import argparse
@@ -28,14 +28,17 @@ import urllib.request
 import yaml
 
 WORKSPACE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_CONFIG = "version/双订阅分流-v6.yaml"
+DEFAULT_CONFIG = "version/双订阅分流-v7.yaml"
 OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 CLOUD_CODE_URL = "https://daily-cloudcode-pa.googleapis.com"
+FEINIAOYUN_ANTIGRAVITY_NODES = ["美国10", "日本15"]
 ANTIGRAVITY_CANDIDATES = {
     4: ["美国06", "美国02", "美国04", "美国07", "美国08", "🇺🇸 美国 🄼", "🇺🇸 美国 🄳"],
     5: ["🇺🇸 美国 🄼"],
-    6: ["美国10", "日本15"],
+    6: FEINIAOYUN_ANTIGRAVITY_NODES,
+    7: ["美国10", "🇺🇸 美国 🄳", "🇺🇸 美国 🄼"],
 }
+V7_MANUAL_CANDIDATES = [*FEINIAOYUN_ANTIGRAVITY_NODES, "🇺🇸 美国 🄳", "🇺🇸 美国 🄼", "🇺🇸 美国 🄲"]
 MIHOMO_BIN = "/usr/bin/verge-mihomo"
 AGY_NODE_BIN = "/home/mike/.config/Antigravity/bin/agy-node"
 MIXED_PORT = 28797
@@ -323,10 +326,14 @@ def main():
     groups = {group["name"]: group for group in cfg.get("proxy-groups", [])}
     selector_cfg = groups.get("Antigravity", {})
     stable_cfg = groups.get("Antigravity 美国稳态主备", {})
-    version_match = re.fullmatch(r"双订阅分流-v([2-6])\.yaml", os.path.basename(yaml_path))
+    version_match = re.fullmatch(r"双订阅分流-v([2-7])\.yaml", os.path.basename(yaml_path))
     layout = int(version_match[1]) if version_match else None
     if layout is None:
-        if selector_cfg.get("use") == ["antigravity-feiniaoyun"] and "飞鸟云美国专线" in selector_cfg.get("proxies", []):
+        selector_providers = selector_cfg.get("use", [])
+        selector_groups = selector_cfg.get("proxies", [])
+        if "antigravity-feiniaoyun" in selector_providers and selector_groups == ["Antigravity 美国稳态主备", "Antigravity 美国自动"]:
+            layout = 7
+        elif selector_providers == ["antigravity-feiniaoyun"] and "飞鸟云美国专线" in selector_groups:
             layout = 6
         elif "filter" in selector_cfg:
             layout = 5
@@ -415,8 +422,8 @@ def main():
                 check(mz_d == ["🇺🇸 美国 🄳"], f"antigravity-miaoz-direct strictly contains DMIT US node: {mz_d}")
                 check(mz_m == ["🇺🇸 美国 🄼"], f"antigravity-miaoz-transit strictly contains transit US node: {mz_m}")
                 check(mz_c == ["🇺🇸 美国 🄲"], f"antigravity-miaoz-cf strictly isolates CF US node: {mz_c}")
-                if layout == 6:
-                    check(sorted(fn_candidates) == sorted(expected_candidates), f"V6 Feiniaoyun provider candidates: {fn_candidates}")
+                if layout in (6, 7):
+                    check(sorted(fn_candidates) == sorted(FEINIAOYUN_ANTIGRAVITY_NODES), f"Feiniaoyun provider candidates: {fn_candidates}")
                 else:
                     check(fn_candidates and all("美国" in n for n in fn_candidates), f"antigravity-feiniaoyun has {len(fn_candidates)} US-only nodes")
                 check(len(ag_options) == len(set(ag_options)), f"Antigravity group has zero duplicate entries (count={len(ag_options)})")
@@ -491,6 +498,15 @@ def main():
                         and fn_grp.get("now") in expected_candidates and fn_grp.get("testUrl") == CLOUD_CODE_URL,
                         f"Manual US line: 飞鸟云 {fn_grp.get('all')} | active: {fn_grp.get('now')} | 喵子 line present={bool(mz_us)}"
                     )
+                elif layout == 7:
+                    expected_selectors = ["Antigravity 美国稳态主备", "Antigravity 美国自动"]
+                    check(
+                        ag_options[:len(expected_selectors)] == expected_selectors
+                        and sorted(ag_options[len(expected_selectors):]) == sorted(V7_MANUAL_CANDIDATES),
+                        f"Antigravity manual options: {ag_options}"
+                    )
+                    dedicated_groups = [name for name in ("飞鸟云美国专线", "喵子美国专线") if name in proxies]
+                    check(not dedicated_groups, f"Dedicated Antigravity groups present: {dedicated_groups}")
             else:
                 ag_mz = [p["name"] for p in provs.get("antigravity-miaoz", {}).get("proxies", [])]
                 ag_fn = [p["name"] for p in provs.get("antigravity-feiniaoyun", {}).get("proxies", [])]
@@ -499,7 +515,7 @@ def main():
                 check("美国" in (proxies.get("Antigravity 美国自动", {}).get("now") or ""), "Antigravity 美国自动 selected live US node")
 
             check("DIRECT" not in ag_options, "Antigravity group has NO DIRECT option")
-            if layout != 6:
+            if layout not in (6, 7):
                 check(
                     not any(k in x for x in ag_options for k in ("香港", "日本", "狮城", "台湾", "英国", "德国", "印度", "土国")),
                     "Antigravity group has ZERO non-US nodes"
