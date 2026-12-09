@@ -5,7 +5,7 @@ Zero side-effects on the running system Clash Verge service (uses isolated temp 
 
 Usage:
     python3 src/verify_antigravity_routing.py [yaml_file] [--generation-model MODEL]
-Default yaml_file: version/双订阅分流-v7.yaml
+Default yaml_file: version/双订阅分流-v8.yaml
 """
 
 import argparse
@@ -28,7 +28,7 @@ import urllib.request
 import yaml
 
 WORKSPACE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_CONFIG = "version/双订阅分流-v7.yaml"
+DEFAULT_CONFIG = "version/双订阅分流-v8.yaml"
 OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 CLOUD_CODE_URL = "https://daily-cloudcode-pa.googleapis.com"
 FEINIAOYUN_ANTIGRAVITY_NODES = ["美国10", "日本15"]
@@ -37,6 +37,7 @@ ANTIGRAVITY_CANDIDATES = {
     5: ["🇺🇸 美国 🄼"],
     6: FEINIAOYUN_ANTIGRAVITY_NODES,
     7: ["美国10", "🇺🇸 美国 🄳", "🇺🇸 美国 🄼"],
+    8: ["美国10", "🇺🇸 美国 🄳", "🇺🇸 美国 🄼"],
 }
 V7_MANUAL_CANDIDATES = [*FEINIAOYUN_ANTIGRAVITY_NODES, "🇺🇸 美国 🄳", "🇺🇸 美国 🄼", "🇺🇸 美国 🄲"]
 MIHOMO_BIN = "/usr/bin/verge-mihomo"
@@ -322,16 +323,20 @@ def main():
     with open(yaml_path, "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
-    has_stable_group = "antigravity-miaoz-direct" in cfg.get("proxy-providers", {})
+    has_v3_providers = "antigravity-miaoz-direct" in cfg.get("proxy-providers", {})
     groups = {group["name"]: group for group in cfg.get("proxy-groups", [])}
     selector_cfg = groups.get("Antigravity", {})
     stable_cfg = groups.get("Antigravity 美国稳态主备", {})
-    version_match = re.fullmatch(r"双订阅分流-v([2-7])\.yaml", os.path.basename(yaml_path))
+    auto_cfg = groups.get("Antigravity 美国自动", {})
+    has_stable_group = bool(stable_cfg)
+    version_match = re.fullmatch(r"双订阅分流-v([2-8])\.yaml", os.path.basename(yaml_path))
     layout = int(version_match[1]) if version_match else None
     if layout is None:
         selector_providers = selector_cfg.get("use", [])
         selector_groups = selector_cfg.get("proxies", [])
-        if "antigravity-feiniaoyun" in selector_providers and selector_groups == ["Antigravity 美国稳态主备", "Antigravity 美国自动"]:
+        if "antigravity-feiniaoyun" in selector_providers and selector_groups == ["Antigravity 美国自动"] and not stable_cfg:
+            layout = 8
+        elif "antigravity-feiniaoyun" in selector_providers and selector_groups == ["Antigravity 美国稳态主备", "Antigravity 美国自动"]:
             layout = 7
         elif selector_providers == ["antigravity-feiniaoyun"] and "飞鸟云美国专线" in selector_groups:
             layout = 6
@@ -403,7 +408,7 @@ def main():
             ag_grp = proxies.get("Antigravity", {})
             ag_options = ag_grp.get("all", [])
 
-            if has_stable_group:
+            if has_v3_providers:
                 check(
                     live_cfgs.get("keep-alive-idle") == 15
                     and live_cfgs.get("keep-alive-interval") == 15
@@ -422,7 +427,7 @@ def main():
                 check(mz_d == ["🇺🇸 美国 🄳"], f"antigravity-miaoz-direct strictly contains DMIT US node: {mz_d}")
                 check(mz_m == ["🇺🇸 美国 🄼"], f"antigravity-miaoz-transit strictly contains transit US node: {mz_m}")
                 check(mz_c == ["🇺🇸 美国 🄲"], f"antigravity-miaoz-cf strictly isolates CF US node: {mz_c}")
-                if layout in (6, 7):
+                if layout in (6, 7, 8):
                     check(sorted(fn_candidates) == sorted(FEINIAOYUN_ANTIGRAVITY_NODES), f"Feiniaoyun provider candidates: {fn_candidates}")
                 else:
                     check(fn_candidates and all("美国" in n for n in fn_candidates), f"antigravity-feiniaoyun has {len(fn_candidates)} US-only nodes")
@@ -433,49 +438,67 @@ def main():
                 mz_us = proxies.get("喵子美国专线", {})
                 fn_grp = proxies.get("飞鸟云美国专线", {})
                 print(f"  Antigravity now={ag_grp.get('now')} | all_count={len(ag_options)}")
-                print(f"  Antigravity 美国稳态主备 now={ag_stable.get('now')} | type={ag_stable.get('type')}")
+                if ag_stable:
+                    print(f"  Antigravity 美国稳态主备 now={ag_stable.get('now')} | type={ag_stable.get('type')}")
                 print(f"  Antigravity 美国自动 now={ag_auto.get('now')} | type={ag_auto.get('type')}")
                 if mz_us:
                     print(f"  喵子美国专线 now={mz_us.get('now')} | type={mz_us.get('type')}")
                 if fn_grp:
                     print(f"  飞鸟云美国专线 now={fn_grp.get('now')} | type={fn_grp.get('type')}")
 
-                check(ag_grp.get("now") == "Antigravity 美国稳态主备", f"Antigravity defaults to sticky fallback 'Antigravity 美国稳态主备' (got: {ag_grp.get('now')})")
-                check(ag_stable.get("type") == "Fallback", f"Antigravity 美国稳态主备 is Fallback type (got: {ag_stable.get('type')})")
-                check("🇺🇸 美国 🄲" not in ag_stable.get("all", []), "Cloudflare node (🇺🇸 美国 🄲) excluded from Antigravity 美国稳态主备")
-                check("🇺🇸 美国 🄲" not in ag_auto.get("all", []), "Cloudflare node (🇺🇸 美国 🄲) excluded from Antigravity 美国自动")
-                stable_candidates = ag_stable.get("all", [])
-                stable_now = ag_stable.get("now")
                 auto_now = ag_auto.get("now")
-                if expected_candidates:
-                    check(stable_candidates == expected_candidates, f"Sticky fallback candidate priority: {stable_candidates}")
+                check("🇺🇸 美国 🄲" not in ag_auto.get("all", []), "Cloudflare node (🇺🇸 美国 🄲) excluded from Antigravity 美国自动")
+                if has_stable_group:
+                    check(ag_grp.get("now") == "Antigravity 美国稳态主备", f"Antigravity defaults to sticky fallback 'Antigravity 美国稳态主备' (got: {ag_grp.get('now')})")
+                    check(ag_stable.get("type") == "Fallback", f"Antigravity 美国稳态主备 is Fallback type (got: {ag_stable.get('type')})")
+                    check("🇺🇸 美国 🄲" not in ag_stable.get("all", []), "Cloudflare node (🇺🇸 美国 🄲) excluded from Antigravity 美国稳态主备")
+                    stable_candidates = ag_stable.get("all", [])
+                    stable_now = ag_stable.get("now")
+                    if expected_candidates:
+                        check(stable_candidates == expected_candidates, f"Sticky fallback candidate priority: {stable_candidates}")
+                        check(ag_auto.get("all") == expected_candidates, f"Automatic group candidate list: {ag_auto.get('all')}")
+                        check(auto_now in expected_candidates, f"Automatic group selected an approved candidate: {auto_now}")
+                        check(
+                            ag_stable.get("testUrl") == OAUTH_TOKEN_URL and ag_stable.get("expectedStatus") == "404"
+                            and ag_auto.get("testUrl") == CLOUD_CODE_URL,
+                            f"Fallback health check: {ag_stable.get('testUrl')} HEAD {ag_stable.get('expectedStatus')} | automatic: {ag_auto.get('testUrl')}"
+                        )
+                        health = {
+                            proxy["name"]: proxy.get("extra", {})
+                            for provider_name in stable_cfg.get("use", [])
+                            for proxy in provs.get(provider_name, {}).get("proxies", [])
+                        }
+                        missing_history = [
+                            (name, url) for name in expected_candidates for url in (OAUTH_TOKEN_URL, CLOUD_CODE_URL)
+                            if not health.get(name, {}).get(url, {}).get("history")
+                        ]
+                        oauth_alive = [
+                            name for name in expected_candidates if health.get(name, {}).get(OAUTH_TOKEN_URL, {}).get("alive")
+                        ]
+                        check(not missing_history, f"Provider histories for OAuth and Cloud Code | missing: {missing_history}")
+                        check(oauth_alive and stable_now == oauth_alive[0], f"Fallback selected {stable_now} | OAuth-healthy priority: {oauth_alive}")
+                    else:
+                        check(
+                            stable_candidates[:1] == ["🇺🇸 美国 🄳"] and stable_now in stable_candidates,
+                            f"Legacy fallback lists the DMIT node first | active: {stable_now}"
+                        )
+                        check("美国" in (auto_now or ""), f"Antigravity 美国自动 selected live US node: {auto_now}")
+                else:
+                    check("Antigravity 美国稳态主备" not in proxies, "Antigravity 美国稳态主备 group has been removed")
+                    check(ag_grp.get("now") == "Antigravity 美国自动", f"Antigravity defaults to 'Antigravity 美国自动' (got: {ag_grp.get('now')})")
                     check(ag_auto.get("all") == expected_candidates, f"Automatic group candidate list: {ag_auto.get('all')}")
                     check(auto_now in expected_candidates, f"Automatic group selected an approved candidate: {auto_now}")
-                    check(
-                        ag_stable.get("testUrl") == OAUTH_TOKEN_URL and ag_stable.get("expectedStatus") == "404"
-                        and ag_auto.get("testUrl") == CLOUD_CODE_URL,
-                        f"Fallback health check: {ag_stable.get('testUrl')} HEAD {ag_stable.get('expectedStatus')} | automatic: {ag_auto.get('testUrl')}"
-                    )
+                    check(ag_auto.get("testUrl") == CLOUD_CODE_URL, f"Automatic health check URL: {ag_auto.get('testUrl')}")
                     health = {
                         proxy["name"]: proxy.get("extra", {})
-                        for provider_name in stable_cfg.get("use", [])
+                        for provider_name in auto_cfg.get("use", [])
                         for proxy in provs.get(provider_name, {}).get("proxies", [])
                     }
                     missing_history = [
-                        (name, url) for name in expected_candidates for url in (OAUTH_TOKEN_URL, CLOUD_CODE_URL)
-                        if not health.get(name, {}).get(url, {}).get("history")
+                        name for name in expected_candidates
+                        if not health.get(name, {}).get(CLOUD_CODE_URL, {}).get("history")
                     ]
-                    oauth_alive = [
-                        name for name in expected_candidates if health.get(name, {}).get(OAUTH_TOKEN_URL, {}).get("alive")
-                    ]
-                    check(not missing_history, f"Provider histories for OAuth and Cloud Code | missing: {missing_history}")
-                    check(oauth_alive and stable_now == oauth_alive[0], f"Fallback selected {stable_now} | OAuth-healthy priority: {oauth_alive}")
-                else:
-                    check(
-                        stable_candidates[:1] == ["🇺🇸 美国 🄳"] and stable_now in stable_candidates,
-                        f"Legacy fallback lists the DMIT node first | active: {stable_now}"
-                    )
-                    check("美国" in (auto_now or ""), f"Antigravity 美国自动 selected live US node: {auto_now}")
+                    check(not missing_history, f"Provider histories for Cloud Code | missing: {missing_history}")
                 if layout == 5:
                     expected_selectors = ["Antigravity 美国稳态主备", "Antigravity 美国自动", "喵子美国专线"]
                     check(
@@ -507,6 +530,15 @@ def main():
                     )
                     dedicated_groups = [name for name in ("飞鸟云美国专线", "喵子美国专线") if name in proxies]
                     check(not dedicated_groups, f"Dedicated Antigravity groups present: {dedicated_groups}")
+                elif layout == 8:
+                    expected_selectors = ["Antigravity 美国自动"]
+                    check(
+                        ag_options[:len(expected_selectors)] == expected_selectors
+                        and sorted(ag_options[len(expected_selectors):]) == sorted(V7_MANUAL_CANDIDATES),
+                        f"Antigravity manual options: {ag_options}"
+                    )
+                    removed_groups = [name for name in ("Antigravity 美国稳态主备", "飞鸟云美国专线", "喵子美国专线") if name in proxies]
+                    check(not removed_groups, f"Removed Antigravity groups still present: {removed_groups}")
             else:
                 ag_mz = [p["name"] for p in provs.get("antigravity-miaoz", {}).get("proxies", [])]
                 ag_fn = [p["name"] for p in provs.get("antigravity-feiniaoyun", {}).get("proxies", [])]
@@ -515,7 +547,7 @@ def main():
                 check("美国" in (proxies.get("Antigravity 美国自动", {}).get("now") or ""), "Antigravity 美国自动 selected live US node")
 
             check("DIRECT" not in ag_options, "Antigravity group has NO DIRECT option")
-            if layout not in (6, 7):
+            if layout not in (6, 7, 8):
                 check(
                     not any(k in x for x in ag_options for k in ("香港", "日本", "狮城", "台湾", "英国", "德国", "印度", "土国")),
                     "Antigravity group has ZERO non-US nodes"
@@ -729,11 +761,15 @@ def main():
                 ok = any(expected_group in r["chain"] for r in matched)
                 check(ok, f"Non-regression {needle} -> expected '{expected_group}' | got chain={matched[0]['chain'] if matched else 'NONE'} (HTTP {code})")
 
-            # Verify the alternate group and the direct choices offered by v6.
-            alt_mode = "Antigravity 美国自动" if has_stable_group else "Antigravity 美国故障转移"
-            option_checks = [(alt_mode, expected_candidates)]
-            if layout == 6:
-                option_checks.extend((candidate, [candidate]) for candidate in expected_candidates)
+            # Verify alternate / manual Antigravity selector choices.
+            if layout == 8:
+                selected_auto_now = proxies.get("Antigravity 美国自动", {}).get("now")
+                option_checks = [(selected_auto_now, [selected_auto_now])] if selected_auto_now else []
+            else:
+                alt_mode = "Antigravity 美国自动" if has_stable_group else "Antigravity 美国故障转移"
+                option_checks = [(alt_mode, expected_candidates)]
+                if layout == 6:
+                    option_checks.extend((candidate, [candidate]) for candidate in expected_candidates)
             selector_path = "/proxies/" + urllib.parse.quote("Antigravity")
             for option, candidates in option_checks:
                 ctrl_put(selector_path, {"name": option})

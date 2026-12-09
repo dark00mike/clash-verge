@@ -18,7 +18,8 @@
 
 ## 策略组方案
 
-- [双订阅分流 v7](version/双订阅分流-v7.yaml)是当前默认方案。Antigravity 美国稳态主备顺序为 `美国10`、喵子 `🇺🇸 美国 🄳`、`🇺🇸 美国 🄼`。美国自动使用同一批候选。
+- [双订阅分流 v8](version/双订阅分流-v8.yaml)是当前默认方案。已删除 `Antigravity 美国稳态主备` 策略组，`Antigravity` 默认改为 `Antigravity 美国自动`（候选 `美国10`、喵子 `🇺🇸 美国 🄳`、`🇺🇸 美国 🄼`），手动选项保留 `美国10`、`日本15` 与喵子三节点。
+- [双订阅分流 v7](version/双订阅分流-v7.yaml)保留对照。Antigravity 美国稳态主备顺序为 `美国10`、喵子 `🇺🇸 美国 🄳`、`🇺🇸 美国 🄼`。美国自动使用同一批候选。
 - [双订阅分流 v6](version/双订阅分流-v6.yaml)保留对照，主备为 `美国10`、`日本15`。
 - [双订阅分流 v5](version/双订阅分流-v5.yaml)保留对照，Antigravity 仅使用喵子 `🇺🇸 美国 🄼`。
 - [双订阅分流 v4](version/双订阅分流-v4.yaml)保留对照。它引入 OAuth `/token` 健康检查，主备候选中有出口在实际生成时返回地区错误。
@@ -33,7 +34,7 @@
 
 ```bash
 python3 src/verify_antigravity_routing.py
-python3 src/verify_antigravity_routing.py version/双订阅分流-v7.yaml
+python3 src/verify_antigravity_routing.py version/双订阅分流-v8.yaml
 ```
 
 如需验证 Google 模型实际生成，先登录 `agy`，然后运行以下命令。检查会用当前账号向模型发送一次固定测试短句。

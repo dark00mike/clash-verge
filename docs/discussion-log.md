@@ -91,3 +91,17 @@
 - 合并配置通过 Mihomo 校验，已热加载。活动卡片改名为 `双订阅分流-v7`，运行内核报告新候选和顺序。
 - 最终隔离校验 8 个阶段均通过，包含 OAuth、Cloud Code、SNI、持续 TLS 和原有业务分流。线路激活后，线上 TUN 经 `美国10` 实际生成成功。
 - [逐节点复测](../outputs/runs/20261203-1825-miaoz-restore/run.md) · [本轮 HTML 汇报](../outputs/reports/20261203-1825-miaoz-restore.html)
+
+## 20261209-1040-remove-agy-stable-group · 删除本地 `Antigravity 美国稳态主备` 策略组
+
+- 时间为 2026-12-09 10:40（Asia/Shanghai）。用户要求删除本地的 Agy 稳态主备策略组。
+- 本决定取代 `20261203-1825-miaoz-restore` 中关于当前默认方案为 v7 且包含 `Antigravity 美国稳态主备` 的约定，v7 及更早版本继续保留在 `version/` 对照。
+- 实际改动：
+  - 基于 v7 新增 `version/双订阅分流-v8.yaml`：删除 `Antigravity 美国稳态主备` 策略组及其在 `Antigravity` 中的入口，将 `Antigravity` 的 `default-selected` 调整为 `Antigravity 美国自动`，并将原 YAML 锚点 `filter: '^美国10$\`^🇺🇸 美国 🄳$\`^🇺🇸 美国 🄼$'` 内联至 `Antigravity 美国自动`；其余节点候选、规则、保活与嗅探配置不变。
+  - 更新 `src/verify_antigravity_routing.py` 默认指向 `version/双订阅分流-v8.yaml` 并支持 `layout = 8` 校验（核对 `Antigravity 美国稳态主备` 已移除、`Antigravity` 默认 `Antigravity 美国自动` 及手动直选）。
+  - 将 v8 写入本机 Clash Verge 活动配置文件 `profiles/LDualSplitV3.yaml`，在 `profiles.yaml` 中将活动卡片改名为 `双订阅分流-v8` 并移除失效的 `Antigravity 美国稳态主备` 选中记录（保留本机当前 `Antigravity -> 🇺🇸 美国 🄳` 选择），重启 Clash Verge 完成重载。
+- 验证：
+  - `verge-mihomo -t` 对仓库目录、本机 Clash Verge 数据目录及完整合并模拟均 3ms 通过；
+  - `python3 -B src/verify_antigravity_routing.py version/双订阅分流-v8.yaml` 全部 8 个阶段 100% 通过（隔离环境下默认走 `Antigravity 美国自动` → `🇺🇸 美国 🄼` 出口 `23.19.231.155` US，OAuth 空 POST 400、Cloud Code 空 POST 401、纯 IP SNI 嗅探、持久 TLS 6/6 无 EOF、`youtubei.googleapis.com` 保持走 `📺 YouTube`）；
+  - 本机 Clash Verge 重载校验通过（`session generation 52`），运行内核 `/proxies` 确认已无 `Antigravity 美国稳态主备`，`Antigravity` 选项为 `['Antigravity 美国自动', '美国10', '日本15', '🇺🇸 美国 🄼', '🇺🇸 美国 🄳', '🇺🇸 美国 🄲']`，本机 TUN `agy-node` 实测出口 `179.255.150.157`（US / LAX）。
+- [本轮 HTML 汇报](../outputs/reports/20261209-1040-remove-agy-stable-group.html)
