@@ -18,7 +18,8 @@
 
 ## 策略组方案
 
-- [双订阅分流 v10](version/双订阅分流-v10.yaml)是当前默认方案。`Antigravity 美国自动` 只包含飞鸟云 `美国11`、`美国08`、`美国01`、`美国06`、`美国07` 和喵子 `🇺🇸 美国 🄳`。顶层保留这六个节点及原有手选项，其中喵子 `🇺🇸 美国 🄲`、`🇺🇸 美国 🄼`、飞鸟云 `美国10`、`日本15` 只供手选。名单依据见 [Google AI 逐节点实测](outputs/runs/20261212-1053-google-us/run.md)。
+- [双订阅分流 v11](version/双订阅分流-v11.yaml)是当前默认方案。向日葵、ToDesk 等远控软件固定直连，Agy 的自动和手选节点沿用 v10。详见[本机验证](outputs/runs/20261212-1117-v11/run.md)。
+- [双订阅分流 v10](version/双订阅分流-v10.yaml)保留对照。`Antigravity 美国自动` 只包含飞鸟云 `美国11`、`美国08`、`美国01`、`美国06`、`美国07` 和喵子 `🇺🇸 美国 🄳`。顶层保留这六个节点及原有手选项，其中喵子 `🇺🇸 美国 🄲`、`🇺🇸 美国 🄼`、飞鸟云 `美国10`、`日本15` 只供手选。名单依据见 [Google AI 逐节点实测](outputs/runs/20261212-1053-google-us/run.md)。
 - [双订阅分流 v9](version/双订阅分流-v9.yaml)保留对照。Antigravity、Gemini、NotebookLM 及相关登录和模型接口共用 `Antigravity` 组。普通 Google API 按应用或通用规则分流，YouTube API 有独立规则。v10 沿用这些规则。
 - [双订阅分流 v8](version/双订阅分流-v8.yaml)保留对照。移除 `Antigravity 美国稳态主备`，默认选择 `Antigravity 美国自动`。
 - [双订阅分流 v7](version/双订阅分流-v7.yaml)保留对照。Antigravity 美国稳态主备顺序为 `美国10`、喵子 `🇺🇸 美国 🄳`、`🇺🇸 美国 🄼`。美国自动使用同一批候选。
@@ -29,6 +30,14 @@
 - [双订阅分流 v2](version/双订阅分流-v2.yaml)保留对照（双订阅美国 `url-test` + `sniffer` 方案）。
 - [双订阅分流 v1](version/双订阅分流.yaml)保留对照，部分进程路径规则使用本机路径。
 - 日常方案修改通过 Git 提交保存，正式冻结使用 Git 标签。
+
+### 远程桌面直连
+
+在规则模式下，向日葵、ToDesk、AnyDesk、TeamViewer 和 RustDesk 的指定进程或域名优先命中 `DIRECT`。本机的 Remmina 和 GNOME 远程桌面按进程匹配。切换 `🎯 国内流量` 不影响这些规则。已有连接可能继续显示建立时的策略链，查看新连接可确认当前分流。
+
+只连 IP 时需要内核识别到进程。规则不按通用端口匹配，也没有把全部贝锐域名或共享服务改为直连。
+
+运行 `python3 src/verify_antigravity_routing.py --remote-desktop-only` 可单独验证 v11 的远控规则。测试使用本机回环地址、独立的 Mihomo 进程和本地 GeoIP 数据，无需连接远端设备或读取订阅。
 
 ### 保持自动选择
 
@@ -42,7 +51,7 @@
 
 ```bash
 python3 src/verify_antigravity_routing.py
-python3 src/verify_antigravity_routing.py version/双订阅分流-v10.yaml
+python3 src/verify_antigravity_routing.py version/双订阅分流-v11.yaml
 ```
 
 如需验证 Google 模型实际生成，先登录 `agy`，然后运行以下命令。检查会用当前账号向模型发送一次固定测试短句。

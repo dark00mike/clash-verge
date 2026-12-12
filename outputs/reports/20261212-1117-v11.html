@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>双订阅分流 v11 · 远程桌面直连</title>
+<style>
+:root{color-scheme:light;--ink:#142f39;--muted:#526671;--teal:#006d65;--line:#d1e1e0}
+*{box-sizing:border-box}body{margin:0;background:#eff5f5;color:var(--ink);font:16px/1.72 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:960px;margin:34px auto;padding:38px 46px;background:#fff;border-radius:16px;border:1px solid var(--line)}
+header{border-top:5px solid var(--teal);padding-top:20px}h1,h2{line-height:1.4}h1{margin:6px 0 16px;font-size:32px}h2{font-size:20px;margin:30px 0 10px}
+.meta,footer{font-size:14px;color:var(--muted)}a{color:var(--teal);text-underline-offset:3px}
+.summary{border-left:4px solid var(--teal);padding:14px 19px;background:#edf8f6}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);margin:20px 0;gap:12px}.metrics div{border:1px solid var(--line);border-radius:10px;padding:14px;color:var(--muted)}
+.metrics b{display:block;color:var(--teal);font-size:24px;letter-spacing:-.4px}p{margin:7px 0}code{font-size:.92em;overflow-wrap:anywhere;background:#f0f4f6;padding:2px 4px;border-radius:4px}
+table{border-collapse:collapse;width:100%;text-align:left}th,td{border-bottom:1px solid var(--line);padding:10px;vertical-align:top}thead{background:#f4f8f8}tbody th{width:27%}footer{margin-top:28px;border-top:1px solid var(--line);padding-top:14px}
+@media(max-width:660px){main{margin:0;padding:20px 16px;border:0}h1{font-size:25px}.metrics{grid-template-columns:1fr;gap:6px}.metrics div{padding:8px 12px}.metrics b{font-size:20px}td,th{padding:8px}}
+@media print{body{background:white}main{border:none;margin:0;padding:0}tr,section{break-inside:avoid}}
+</style>
+</head>
+<body><main>
+<header>
+<div class="meta">Clash Verge · 2026-12-12 · Asia/Shanghai · 20261212-1117-v11</div>
+<h1>向日葵、ToDesk 等远控软件已固定直连</h1>
+<div class="summary">
+<p>本机已启用 <strong>双订阅分流-v11</strong>。新连接只要匹配指定进程或域名，就会直接使用 <code>DIRECT</code>，切换「国内流量」不会再改变这些连接的出口。</p>
+<p>11:22:18 完成热加载。内核保持运行，已有的 12 条向日葵连接全部保留。</p>
+</div>
+</header>
+<div class="metrics">
+<div><b>24 条</b>精确进程名规则</div>
+<div><b>19 条</b>域名匹配规则</div>
+<div><b>12 / 12</b>保留的向日葵连接</div>
+</div>
+<section>
+<h2>哪些流量会直连</h2>
+<p>v10 中，向日葵和 ToDesk 跟随「国内流量」的选择。检查时该组恰好选中直连，且单独的 ToDesk 会话进程还没有专属规则。v11 把远控规则放在其他业务之前。</p>
+<div style="overflow-x:auto"><table>
+<thead><tr><th>应用</th><th>匹配范围</th></tr></thead>
+<tbody>
+<tr><th scope="row">向日葵</th><td>客户端、桌面进程、守护进程，以及登录、控制和 P2P 服务的指定域名。没有把贝锐其他业务一并改为直连。</td></tr>
+<tr><th scope="row">ToDesk</th><td>客户端、后台服务和 <code>ToDesk_Session</code> 会话进程，以及 <code>todesk.com</code> 和 <code>todesk.cn</code> 及其子域。</td></tr>
+<tr><th scope="row">Remmina 和 GNOME 远程桌面</th><td>按本机安装的可执行程序名匹配。其他程序使用相同端口时仍按各自规则分流。</td></tr>
+<tr><th scope="row">AnyDesk、TeamViewer 和 RustDesk</th><td>按指定进程名或专用域名匹配，涵盖部分 Windows 进程名。</td></tr>
+</tbody></table></div>
+</section>
+<section>
+<h2>本机验证</h2>
+<p>合并配置通过 Mihomo 校验。运行内核共有 7,580 条规则，其中 7,579 条来自 v11，另有一条客户端生成的 Ubuntu 联网检查。原来的 10 条远控分组规则已移除。</p>
+<p>向日葵、ToDesk 官网分别通过 TUN 和本地代理端口访问，4 次请求均返回 HTTP 200 并命中直连规则。3 个同名进程探针也都命中专用进程规则。</p>
+<p>在独立内核中，将所有策略组设为拒绝连接，远控测试仍有 21 个域名样例和 24 个进程样例成功直连。其余 5 个对照样例均按预期被拒绝。</p>
+<p>向日葵的纯 IP UDP 探针首次有一次未被内核识别。建立套接字并等待 150 毫秒后复测两轮，向日葵和 ToDesk 的 4 次请求均命中进程直连，普通进程的 2 次请求均被拒绝。</p>
+<p>最终综合校验 <strong>118 项全部通过</strong>。前两轮综合校验中，同名进程探针和 YouTube 首页访问各出现过一次失败。调整测试进程的启动间隔后，独立远控检查连续 5 轮共 250 项均一次通过。</p>
+<p>Antigravity 仍使用 v10 的六个美国自动候选，喵子美国 C 保留手选。其余分流规则、策略组、TUN 和系统代理设置保持不变。</p>
+</section>
+<section>
+<h2>如何查看新连接</h2>
+<p>在 Clash Verge 的连接页按应用名筛选，查看新建连接的策略链。命中远控规则时只显示 <code>DIRECT</code>。热加载前已有的连接可能继续显示「国内流量 → DIRECT」，可让它们自然结束。</p>
+<p>若目标只有 IP 且内核无法识别进程，连接仍会按后续规则匹配。此次验证采用官网请求和临时同名进程，未新建真实远控会话。</p>
+</section>
+<footer>
+<a href="../../version/双订阅分流-v11.yaml">v11 配置</a> ·
+<a href="../runs/20261212-1117-v11/run.md">验证记录</a> ·
+<a href="../../src/verify_antigravity_routing.py">校验器</a> ·
+<a href="../../version/双订阅分流-v10.yaml">v10 对照</a> ·
+<a href="../../docs/project-status.md">当前状态</a> ·
+<a href="../../docs/discussion-log.md">讨论记录</a>
+</footer>
+</main></body>
+</html>

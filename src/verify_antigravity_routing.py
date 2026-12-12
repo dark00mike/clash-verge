@@ -4,8 +4,8 @@ End-to-end isolated verification script for Clash Verge / Mihomo Antigravity US 
 Zero side-effects on the running system Clash Verge service (uses isolated temp ports & no TUN).
 
 Usage:
-    python3 src/verify_antigravity_routing.py [yaml_file] [--generation-model MODEL]
-Default yaml_file: version/双订阅分流-v10.yaml
+    python3 src/verify_antigravity_routing.py [yaml_file] [--generation-model MODEL | --remote-desktop-only]
+Default yaml_file: version/双订阅分流-v11.yaml
 """
 
 import argparse
@@ -15,6 +15,7 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import socket
 import ssl
 import subprocess
@@ -28,12 +29,13 @@ import urllib.request
 import yaml
 
 WORKSPACE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_CONFIG = "version/双订阅分流-v10.yaml"
+DEFAULT_CONFIG = "version/双订阅分流-v11.yaml"
 OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 CLOUD_CODE_URL = "https://daily-cloudcode-pa.googleapis.com"
 FEINIAOYUN_ANTIGRAVITY_NODES = ["美国10", "日本15"]
 V7_US_AUTO_CANDIDATES = ["美国10", "🇺🇸 美国 🄳", "🇺🇸 美国 🄼"]
 V10_FEINIAOYUN_US_AUTO_CANDIDATES = ["美国11", "美国08", "美国01", "美国06", "美国07"]
+V10_US_AUTO_CANDIDATES = [*V10_FEINIAOYUN_US_AUTO_CANDIDATES, "🇺🇸 美国 🄳"]
 ANTIGRAVITY_CANDIDATES = {
     4: ["美国06", "美国02", "美国04", "美国07", "美国08", "🇺🇸 美国 🄼", "🇺🇸 美国 🄳"],
     5: ["🇺🇸 美国 🄼"],
@@ -41,7 +43,8 @@ ANTIGRAVITY_CANDIDATES = {
     7: V7_US_AUTO_CANDIDATES,
     8: V7_US_AUTO_CANDIDATES,
     9: V7_US_AUTO_CANDIDATES,
-    10: [*V10_FEINIAOYUN_US_AUTO_CANDIDATES, "🇺🇸 美国 🄳"],
+    10: V10_US_AUTO_CANDIDATES,
+    11: V10_US_AUTO_CANDIDATES,
 }
 V7_MANUAL_CANDIDATES = [*FEINIAOYUN_ANTIGRAVITY_NODES, "🇺🇸 美国 🄳", "🇺🇸 美国 🄼", "🇺🇸 美国 🄲"]
 V10_FEINIAOYUN_CANDIDATES = [*FEINIAOYUN_ANTIGRAVITY_NODES, *V10_FEINIAOYUN_US_AUTO_CANDIDATES]
@@ -97,8 +100,8 @@ def rule_match_key(rule):
     return kind, matcher, *modifiers
 
 
-def detect_layout(yaml_path, groups):
-    version_match = re.fullmatch(r"双订阅分流-v([2-9]|10)\.yaml", os.path.basename(yaml_path))
+def detect_layout(yaml_path, groups, rules=()):
+    version_match = re.fullmatch(r"双订阅分流-v([2-9]|1[01])\.yaml", os.path.basename(yaml_path))
     if version_match:
         return int(version_match[1])
 
@@ -109,7 +112,9 @@ def detect_layout(yaml_path, groups):
     options = selector.get("proxies", [])
     if "antigravity-feiniaoyun" in providers and options == ["Antigravity 美国自动"] and not stable:
         if auto.get("interval") == 60:
-            return 10 if set(auto.get("use", [])) == V10_AUTO_PROVIDERS else 9
+            if set(auto.get("use", [])) == V10_AUTO_PROVIDERS:
+                return 11 if "PROCESS-NAME,ToDesk_Session,DIRECT" in rules else 10
+            return 9
         return 8
     if "antigravity-feiniaoyun" in providers and options == ["Antigravity 美国稳态主备", "Antigravity 美国自动"]:
         return 7
@@ -207,8 +212,8 @@ if (target.protocol === 'http:') {
     return json.loads(r.stdout.strip())
 
 
-def run_curl(url, proxy_url, timeout=12, head_only=True, extra_args=None, retries=1):
-    cmd = ["curl", "-q", "-sS", "--max-time", str(timeout), "--noproxy", "", "-x", proxy_url]
+def run_curl(url, proxy_url, timeout=12, head_only=True, extra_args=None, retries=1, executable="curl"):
+    cmd = [executable, "-q", "-sS", "--max-time", str(timeout), "--noproxy", "", "-x", proxy_url]
     if head_only:
         cmd.extend(["-I", "-o", "/dev/null", "-w", "%{http_code}"])
     else:
@@ -336,10 +341,146 @@ def start_local_ping_server():
     return srv, port
 
 
+def verify_remote_desktop_direct(cfg, check):
+    """Exercise the full rule list with local destinations and every policy group blocked."""
+    processes = (
+        "ToDesk", "ToDesk_Service", "ToDesk_Session", "ToDesk.exe", "ToDesk_Service.exe", "ToDesk_Session.exe",
+        "sunloginclient", "sunloginclient_desktop", "oray_rundaemon",
+        "SunloginClient.exe", "SunloginRemote.exe", "SunloginService.exe",
+        "remmina", "gnome-remote-desktop-daemon", "anydesk", "AnyDesk.exe",
+        "teamviewer", "teamviewerd", "TeamViewer.exe", "TeamViewer_Service.exe",
+        "rustdesk", "rustdesk.exe", "hbbs", "hbbr",
+    )
+    hosts = (
+        "www.todesk.com", "relay.todesk.cn", "d.sunlogin.com", "api-std.sunlogin.oray.com",
+        "rc10-linux.oray.com", "phrc01.oray.com", "rc02.oray.com", "client.oray.net",
+        "tk.oray.com", "auth-sl.oray.com", "sl-api.oray.com", "sl-tk.oray.com",
+        "sl-log.oray.net", "slapi-embed.oray.net", "slapi.oray.net", "slp2p.oray.net",
+        "slupload.oray.net", "slp2p-105-std.oray.net", "relay.net.anydesk.com",
+        "router.teamviewer.com", "rs-ny.rustdesk.com",
+    )
+    unrelated_hosts = ("www.oray.com", "phrc01-other.oray.com", "slp2p-test-std.oray.net", "not-todesk.com")
+    curl_path = shutil.which("curl")
+    if curl_path is None:
+        check(False, "curl is available for local remote-desktop tests")
+        return
+
+    with tempfile.TemporaryDirectory(prefix="mihomo-remote-desktop-") as work_dir:
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            mixed_port = listener.getsockname()[1]
+
+        geo_file = os.path.join(WORKSPACE, "geoip.metadb")
+        if not os.path.isfile(geo_file):
+            check(False, "Local geoip.metadb is available for the offline rule test")
+            return
+        os.symlink(geo_file, os.path.join(work_dir, "geoip.metadb"))
+
+        core_cfg = {
+            "mode": "rule",
+            "bind-address": "127.0.0.1",
+            "allow-lan": False,
+            "mixed-port": mixed_port,
+            "log-level": "info",
+            "find-process-mode": cfg.get("find-process-mode", "strict"),
+            "hosts": dict.fromkeys((*hosts, *unrelated_hosts), "127.0.0.1"),
+            "proxy-groups": [
+                {"name": group["name"], "type": "select", "proxies": ["REJECT"]}
+                for group in cfg.get("proxy-groups", [])
+            ],
+            "rules": cfg.get("rules", []),
+        }
+        config_path = os.path.join(work_dir, "offline.yaml")
+        with open(config_path, "w", encoding="utf-8") as f:
+            yaml.safe_dump(core_cfg, f, allow_unicode=True, sort_keys=False)
+
+        server, dest_port = start_local_ping_server()
+        proxy = f"http://127.0.0.1:{mixed_port}"
+        log_path = os.path.join(work_dir, "offline.log")
+        with open(log_path, "w", encoding="utf-8") as log:
+            proc = subprocess.Popen([MIHOMO_BIN, "-d", work_dir, "-f", config_path], stdout=log, stderr=log)
+            try:
+                for _ in range(40):
+                    if proc.poll() is not None:
+                        break
+                    try:
+                        with socket.create_connection(("127.0.0.1", mixed_port), timeout=0.25):
+                            break
+                    except OSError:
+                        time.sleep(0.1)
+                else:
+                    check(False, "Offline Mihomo did not start")
+                    return
+                if proc.poll() is not None:
+                    check(False, "Offline Mihomo exited during startup")
+                    return
+
+                def probe(host, executable="curl"):
+                    rc, output, _ = run_curl(
+                        f"http://{host}:{dest_port}/ping", proxy,
+                        timeout=3, head_only=False, retries=0, executable=executable,
+                    )
+                    return rc == 0 and output == "LOCAL_OK\n200"
+
+                def direct_match(host, predicate):
+                    for _ in range(7):
+                        with open(log_path, encoding="utf-8") as current_log:
+                            records = parse_mihomo_logs(current_log.read())
+                        if any(
+                            r["dst"] == f"{host}:{dest_port}"
+                            and r["chain"] == "DIRECT" and predicate(r["rule"])
+                            for r in records
+                        ):
+                            return True
+                        time.sleep(0.05)
+                    return False
+
+                def probe_direct(host, predicate, executable="curl", label=None):
+                    for attempt in range(2):
+                        replied = probe(host, executable)
+                        if replied and direct_match(host, predicate):
+                            return True
+                        reason = "HTTP 200 received without an exact DIRECT log entry" if replied else "No local HTTP 200"
+                        action = "retry" if attempt == 0 else "final attempt"
+                        print(f"  [{action}] {label or host}: {reason}")
+                    return False
+
+                for host in hosts:
+                    check(
+                        probe_direct(host, lambda rule: rule.startswith("Domain")),
+                        f"Remote-desktop domain {host} uses built-in DIRECT with proxy groups blocked",
+                    )
+
+                for name in processes:
+                    # Pace exits and launches so short-lived fixtures do not contend with process lookup.
+                    time.sleep(0.075)
+                    executable = os.path.join(work_dir, name)
+                    shutil.copyfile(curl_path, executable)
+                    os.chmod(executable, 0o700)
+                    check(
+                        probe_direct("127.0.0.1", lambda rule: rule == f"ProcessName({name})", executable, name),
+                        f"Remote-desktop process {name} uses built-in DIRECT for a raw IP",
+                    )
+
+                for host in ("127.0.0.1", *unrelated_hosts):
+                    check(not probe(host), f"Unrelated traffic to {host} still uses blocked policy groups")
+            finally:
+                server.shutdown()
+                if proc.poll() is None:
+                    proc.terminate()
+                try:
+                    proc.wait(timeout=4)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Verify Antigravity routing through an isolated Mihomo instance.")
     parser.add_argument("yaml_file", nargs="?", default=DEFAULT_CONFIG, help=f"scheme to verify (default: {DEFAULT_CONFIG})")
-    parser.add_argument("--generation-model", metavar="MODEL", help="send one live request using this agy model slug")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--generation-model", metavar="MODEL", help="send one live request using this agy model slug")
+    mode.add_argument("--remote-desktop-only", action="store_true", help="verify only the remote-desktop routes with local traffic")
     args = parser.parse_args()
     target_name = args.yaml_file
     yaml_path = target_name if os.path.isabs(target_name) else os.path.join(WORKSPACE, target_name)
@@ -354,6 +495,11 @@ def main():
         else:
             print(f"  [FAIL] {msg}")
             failures.append(msg)
+
+    if args.remote_desktop_only:
+        with open(yaml_path, "r", encoding="utf-8") as f:
+            verify_remote_desktop_direct(yaml.safe_load(f), check)
+        sys.exit(bool(failures))
 
     # ------------------------------------------------------------------
     # 1. Official verge-mihomo -t validation
@@ -378,9 +524,9 @@ def main():
     stable_cfg = groups.get("Antigravity 美国稳态主备", {})
     auto_cfg = groups.get("Antigravity 美国自动", {})
     has_stable_group = bool(stable_cfg)
-    layout = detect_layout(yaml_path, groups)
+    layout = detect_layout(yaml_path, groups, cfg.get("rules", []))
     expected_candidates = ANTIGRAVITY_CANDIDATES.get(layout)
-    if layout in (9, 10):
+    if layout in (9, 10, 11):
         configured_providers = cfg.get("proxy-providers", {})
         health_intervals = {
             name: configured_providers.get(name, {}).get("health-check", {}).get("interval")
@@ -394,7 +540,7 @@ def main():
         )
         rule_keys = [rule_match_key(rule) for rule in cfg.get("rules", [])]
         check(len(rule_keys) == len(set(rule_keys)), "Route list has no repeated matching conditions")
-    if layout == 10:
+    if layout in (10, 11):
         check(
             set(auto_cfg.get("use", [])) == V10_AUTO_PROVIDERS and auto_cfg.get("tolerance") == 150,
             "Antigravity automatic group uses only Feiniaoyun and Miaoz Direct with 150 ms tolerance",
@@ -481,9 +627,9 @@ def main():
                 check(mz_d == ["🇺🇸 美国 🄳"], f"antigravity-miaoz-direct strictly contains DMIT US node: {mz_d}")
                 check(mz_m == ["🇺🇸 美国 🄼"], f"antigravity-miaoz-transit strictly contains transit US node: {mz_m}")
                 check(mz_c == ["🇺🇸 美国 🄲"], f"antigravity-miaoz-cf strictly isolates CF US node: {mz_c}")
-                if layout in (6, 7, 8, 9, 10):
+                if layout in (6, 7, 8, 9, 10, 11):
                     expected_fn_candidates = (
-                        V10_FEINIAOYUN_CANDIDATES if layout == 10 else FEINIAOYUN_ANTIGRAVITY_NODES
+                        V10_FEINIAOYUN_CANDIDATES if layout in (10, 11) else FEINIAOYUN_ANTIGRAVITY_NODES
                     )
                     check(sorted(fn_candidates) == sorted(expected_fn_candidates), f"Feiniaoyun provider candidates: {fn_candidates}")
                 else:
@@ -587,9 +733,9 @@ def main():
                     )
                     dedicated_groups = [name for name in ("飞鸟云美国专线", "喵子美国专线") if name in proxies]
                     check(not dedicated_groups, f"Dedicated Antigravity groups present: {dedicated_groups}")
-                elif layout in (8, 9, 10):
+                elif layout in (8, 9, 10, 11):
                     expected_selectors = ["Antigravity 美国自动"]
-                    manual_candidates = V10_MANUAL_CANDIDATES if layout == 10 else V7_MANUAL_CANDIDATES
+                    manual_candidates = V10_MANUAL_CANDIDATES if layout in (10, 11) else V7_MANUAL_CANDIDATES
                     check(
                         ag_options[:len(expected_selectors)] == expected_selectors
                         and sorted(ag_options[len(expected_selectors):]) == sorted(manual_candidates),
@@ -597,7 +743,7 @@ def main():
                     )
                     removed_groups = [name for name in ("Antigravity 美国稳态主备", "飞鸟云美国专线", "喵子美国专线") if name in proxies]
                     check(not removed_groups, f"Removed Antigravity groups still present: {removed_groups}")
-                    if layout in (9, 10):
+                    if layout in (9, 10, 11):
                         for name in ("Antigravity 美国自动", "自动选择", "♻️ 自动选择"):
                             group = proxies.get(name, {})
                             check(
@@ -612,7 +758,7 @@ def main():
                 check("美国" in (proxies.get("Antigravity 美国自动", {}).get("now") or ""), "Antigravity 美国自动 selected live US node")
 
             check("DIRECT" not in ag_options, "Antigravity group has NO DIRECT option")
-            if layout not in (6, 7, 8, 9, 10):
+            if layout not in (6, 7, 8, 9, 10, 11):
                 check(
                     not any(k in x for x in ag_options for k in ("香港", "日本", "狮城", "台湾", "英国", "德国", "印度", "土国")),
                     "Antigravity group has ZERO non-US nodes"
@@ -686,9 +832,9 @@ def main():
             )
 
             # ------------------------------------------------------------------
-            # 4. Antigravity Process Localhost/LAN DIRECT Bypass (Rule #1)
+            # 4. Antigravity Process Localhost/LAN DIRECT Bypass
             # ------------------------------------------------------------------
-            print("\n[4/8] Testing Antigravity binary localhost/127.0.0.1 DIRECT bypass (Rule #1)...")
+            print("\n[4/8] Testing Antigravity binary localhost/127.0.0.1 DIRECT bypass...")
             for host in ("127.0.0.1", "localhost"):
                 res_loc = run_agy_node_http(f"http://{host}:{local_port}/ping", proxy_url)
                 recs_loc, _ = read_new_records()
@@ -696,7 +842,7 @@ def main():
                 check(
                     res_loc["status"] == 200 and res_loc["body"] == "LOCAL_OK"
                     and any("DIRECT" in r["chain"] and "AND" in r["rule"] for r in matched_loc),
-                    f"agy-node -> {host}:{local_port} bypassed proxy via Rule #1 AND -> DIRECT"
+                    f"agy-node -> {host}:{local_port} bypassed proxy via AND -> DIRECT"
                 )
 
             # ------------------------------------------------------------------
@@ -732,7 +878,7 @@ def main():
                 "autopush-cloudcode-pa.googleapis.com",
                 "businessaicode.us.rep.googleapis.com",
             ]
-            if layout in (9, 10):
+            if layout in (9, 10, 11):
                 route_only_hosts.extend([
                     "gemini.google.com",
                     "notebooklm.google",
@@ -832,19 +978,20 @@ def main():
                 ("https://api.github.com", "api.github.com", "🚀 代理节点"),
                 ("http://connectivity-check.ubuntu.com", "connectivity-check.ubuntu.com", "DIRECT"),
                 ("https://www.baidu.com", "www.baidu.com", "🎯 国内流量"),
-                ("https://www.todesk.com", "www.todesk.com", "🎯 国内流量"),
             ]
-            if layout in (9, 10):
+            if layout != 11:
+                non_reg.append(("https://www.todesk.com", "www.todesk.com", "🎯 国内流量"))
+            if layout in (9, 10, 11):
                 non_reg.append(("https://safebrowsing.googleapis.com", "safebrowsing.googleapis.com", "🚀 代理节点"))
             for url, needle, expected_group in non_reg:
                 rc, code, err = run_curl(url, proxy_url, timeout=10, head_only=True)
                 recs, _ = read_new_records()
                 matched = [r for r in recs if needle in r["dst"]]
-                ok = any(expected_group in r["chain"] for r in matched)
+                ok = any(r["chain"].partition("[")[0] == expected_group for r in matched)
                 check(ok, f"Non-regression {needle} -> expected '{expected_group}' | got chain={matched[0]['chain'] if matched else 'NONE'} (HTTP {code})")
 
             # Verify alternate / manual Antigravity selector choices.
-            if layout in (8, 9, 10):
+            if layout in (8, 9, 10, 11):
                 selected_auto_now = proxies.get("Antigravity 美国自动", {}).get("now")
                 option_checks = [(selected_auto_now, [selected_auto_now])] if selected_auto_now else []
             else:
@@ -866,7 +1013,7 @@ def main():
                     and route is not None and matches_antigravity_chain(route["chain"], candidates),
                     f"Antigravity option {option} verified US exit: ip={exit_info.get('ip')} loc={exit_info.get('loc')} chain={route['chain'] if route else 'NONE'}"
                 )
-            if layout == 10:
+            if layout in (10, 11):
                 manual_cf = "🇺🇸 美国 🄲"
                 ctrl_put(selector_path, {"name": manual_cf})
                 auto_after = ctrl_get("/proxies/" + urllib.parse.quote("Antigravity 美国自动"))
@@ -886,6 +1033,10 @@ def main():
             except subprocess.TimeoutExpired:
                 proc.kill()
             lf.close()
+
+    if layout == 11:
+        print("\nTesting remote-desktop routes with proxy groups blocked and local destinations...")
+        verify_remote_desktop_direct(cfg, check)
 
     print("\n" + "=" * 60)
     if failures:
