@@ -1,6 +1,6 @@
 # Clash Verge 策略组方案
 
-设计、校验和保存 Clash Verge / Mihomo 的双订阅策略组及分流规则。本项目按需维护，无定期业务任务。远程仓库见 [GitHub](https://github.com/dark00mike/clash-verge)。
+设计、校验和保存 Clash Verge / Mihomo 的双订阅策略组及分流规则。按需维护方案，另有一个在本机登录后运行的只读记录服务。远程仓库见 [GitHub](https://github.com/dark00mike/clash-verge)。
 
 ## 目录
 
@@ -13,12 +13,13 @@
 | `outputs/reports/` | 每轮任务的离线 HTML 汇报。 |
 | `reference/` | 外部资料与参考笔记。空目录可在克隆后用 `mkdir -p reference` 补齐。 |
 | `skills/` | 项目自带的 [project-manager 技能](skills/project-manager/SKILL.md)。 |
-| `src/` | 存放可复用的校验与辅助脚本，当前入口为 [verify_antigravity_routing.py](src/verify_antigravity_routing.py)。 |
+| `src/` | [分流校验](src/verify_antigravity_routing.py)、[本机事件记录](src/monitor_routing.py)及测试。 |
 | `geoip.metadb` | 本地 GeoIP 数据，供 Mihomo 配置校验使用。 |
 
 ## 策略组方案
 
-- [双订阅分流 v8](version/双订阅分流-v8.yaml)是当前默认方案。已删除 `Antigravity 美国稳态主备` 策略组，`Antigravity` 默认改为 `Antigravity 美国自动`（候选 `美国10`、喵子 `🇺🇸 美国 🄳`、`🇺🇸 美国 🄼`），手动选项保留 `美国10`、`日本15` 与喵子三节点。
+- [双订阅分流 v9](version/双订阅分流-v9.yaml)是当前默认方案。Antigravity、Gemini、NotebookLM 及相关登录和模型接口共用 `Antigravity` 组。美国自动每 60 秒检查一次 Cloud Code，候选仍为飞鸟云 `美国10`、喵子 `🇺🇸 美国 🄳` 和 `🇺🇸 美国 🄼`。日本15 和喵子美国 C 仍只供 Agy 手动选择。普通 Google API 按应用或通用规则分流，YouTube API 有独立规则。
+- [双订阅分流 v8](version/双订阅分流-v8.yaml)保留对照。移除 `Antigravity 美国稳态主备`，默认选择 `Antigravity 美国自动`。
 - [双订阅分流 v7](version/双订阅分流-v7.yaml)保留对照。Antigravity 美国稳态主备顺序为 `美国10`、喵子 `🇺🇸 美国 🄳`、`🇺🇸 美国 🄼`。美国自动使用同一批候选。
 - [双订阅分流 v6](version/双订阅分流-v6.yaml)保留对照，主备为 `美国10`、`日本15`。
 - [双订阅分流 v5](version/双订阅分流-v5.yaml)保留对照，Antigravity 仅使用喵子 `🇺🇸 美国 🄼`。
@@ -28,13 +29,19 @@
 - [双订阅分流 v1](version/双订阅分流.yaml)保留对照，部分进程路径规则使用本机路径。
 - 日常方案修改通过 Git 提交保存，正式冻结使用 Git 标签。
 
+### 保持自动选择
+
+导入或重载后，检查 `Antigravity` 顶层选中了 `Antigravity 美国自动`。在美国自动、飞鸟云的 `自动选择` 和喵子的 `♻️ 自动选择` 内保留自动模式。手动点击具体节点可能再次固定该组。客户端会记住选择，导入 YAML 时原来保存的选择可能继续生效。
+
+美国自动保留 150 毫秒切换容差。健康检查用于判断 Cloud Code 的可达性，服务端地区资格和实际模型生成需要另行验证。切换影响新连接，已经中断的请求需要重试。
+
 ## 本机校验
 
 从项目根目录运行。脚本需要 Python 3、PyYAML、`/usr/bin/verge-mihomo`，完整校验还会使用本机 Antigravity 和网络连接。
 
 ```bash
 python3 src/verify_antigravity_routing.py
-python3 src/verify_antigravity_routing.py version/双订阅分流-v8.yaml
+python3 src/verify_antigravity_routing.py version/双订阅分流-v9.yaml
 ```
 
 如需验证 Google 模型实际生成，先登录 `agy`，然后运行以下命令。检查会用当前账号向模型发送一次固定测试短句。
@@ -44,6 +51,27 @@ python3 src/verify_antigravity_routing.py --generation-model gemini-4-neon-low
 ```
 
 各版本方案通过 Mihomo 数据目录下的 `profiles/` 读取订阅。克隆后，从 Clash Verge 导出对应订阅，按方案中的 provider 路径放回。若本机有备份，`data/subscriptions/飞鸟云.yaml` 对应 `profiles/RTDoapXPR1dR.yaml`，`data/subscriptions/喵子.yaml` 对应 `profiles/RQFkMMru5OhB.yaml`。可从本机 Mihomo 数据目录补齐该版本使用的 GeoIP 文件。订阅原件和 GeoIP 数据只保存在本机，未线上备份。
+
+## 本机故障记录
+
+Linux 用户服务 `clash-routing-monitor.service` 约每 10 秒只读查询一次本机 Mihomo，并从启动时的文件末尾跟踪 Agy 日志。它记录节点切换、固定选择、健康变化和错误类别。采样时看到的节点可以辅助排查，无法证明某一历史请求一定经过该节点。短于采样间隔的切换可能遗漏。服务独立于 YAML，事件文件留在本机，每个约 1 MiB，保留当前文件和 3 个轮转副本。
+
+查看服务状态和最近 20 条事件。
+
+```bash
+systemctl --user status clash-routing-monitor.service --no-pager
+tail -n 20 "${XDG_STATE_HOME:-$HOME/.local/state}/clash-routing-monitor/events.jsonl"
+```
+
+在项目根目录运行 `python3 src/monitor_routing.py --once` 可查看当前选路和健康状态。关注 `Antigravity` 的 `chain` 是否经过美国自动，以及 `fixed` 是否为空。该命令不切换节点。
+
+在新机器安装并启动服务，或在项目移动后重新登记脚本路径。
+
+```bash
+python3 src/monitor_routing.py --install-service
+```
+
+停用自动记录时运行 `systemctl --user disable --now clash-routing-monitor.service`。此操作保留已有记录，不改变代理配置。
 
 ## 项目维护
 

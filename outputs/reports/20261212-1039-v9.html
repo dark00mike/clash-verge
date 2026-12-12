@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>双订阅分流 v9 · 自动选路与故障记录</title>
+<style>
+:root{color-scheme:light;--ink:#142f39;--muted:#526671;--teal:#006d65;--line:#d1e1e0}
+*{box-sizing:border-box}body{margin:0;background:#eff5f5;color:var(--ink);font:16px/1.72 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:960px;margin:34px auto;padding:38px 46px;background:#fff;border-radius:16px;border:1px solid var(--line)}
+header{border-top:5px solid var(--teal);padding-top:20px}h1,h2{line-height:1.4}h1{margin:6px 0 16px;font-size:32px}h2{font-size:20px;margin:30px 0 10px}
+.meta,footer{font-size:14px;color:var(--muted)}a{color:var(--teal);text-underline-offset:3px}
+.summary{border-left:4px solid var(--teal);padding:14px 19px;background:#edf8f6}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);margin:20px 0;gap:12px}.metrics div{border:1px solid var(--line);border-radius:10px;padding:14px;color:var(--muted)}
+.metrics b{display:block;color:var(--teal);font-size:24px;letter-spacing:-.4px}p{margin:7px 0}code{font-size:.92em;overflow-wrap:anywhere;background:#f0f4f6;padding:2px 4px;border-radius:4px}
+table{border-collapse:collapse;width:100%;text-align:left}th,td{border-bottom:1px solid var(--line);padding:10px;vertical-align:top}thead{background:#f4f8f8}tbody th{width:27%}footer{margin-top:28px;border-top:1px solid var(--line);padding-top:14px}
+@media(max-width:660px){main{margin:0;padding:20px 16px;border:0}h1{font-size:25px}.metrics{grid-template-columns:1fr;gap:6px}.metrics div{padding:8px 12px}.metrics b{font-size:20px}td,th{padding:8px}}
+@media print{body{background:white}main{border:none;margin:0;padding:0}tr,section{break-inside:avoid}}
+</style>
+</head>
+<body><main>
+<header>
+<div class="meta">Clash Verge · 2026-12-12 · Asia/Shanghai · 20261212-1039-v9</div>
+<h1>双订阅分流 v9 恢复自动选路</h1>
+<div class="summary">
+<p>10:32，自动组已改选美国10，Agy 顶层仍直指超时的美国 D。v9 上线后，顶层经过美国自动，三个自动组的固定选择均为空。</p>
+<p><strong>Google 仍可能拒绝生成。</strong> 喵子美国 D 两次测试均成功，美国10 和美国 M 各收到一次地区拒绝。网络测速无法识别这个限制。</p>
+<p>美国自动仍只含飞鸟云美国10、喵子美国 D 和美国 M。保留现有大流量业务分配和 ChatGPT 会话测速方式。</p>
+</div>
+</header>
+<div class="metrics">
+<div><b>60 秒</b>Cloud Code 检查周期</div>
+<div><b>7,834 → 7,546</b>方案规则数</div>
+<div><b>67 项通过</b>当前订阅隔离校验</div>
+</div>
+<section>
+<h2>本机落实的六项调整</h2>
+<table>
+<thead><tr><th scope="col">原清单项目</th><th scope="col">变更及核验方式</th></tr></thead>
+<tbody>
+<tr><th scope="row">1 · Agy 自动选择</th><td>将顶层保存为“Antigravity 美国自动”，清除组内对 D 的固定选择。重载后检查顶层和下级的实际选项。</td></tr>
+<tr><th scope="row">2 · 检查周期</th><td>四个 Agy 节点来源和自动组均改为 60 秒。保留 4.5 秒超时和 150 毫秒切换容差。</td></tr>
+<tr><th scope="row">6 · Google AI</th><td>Gemini、NotebookLM、Code Assist 与相关登录、模型接口统一使用 Antigravity。普通 Google API 依应用或常规代理分流。</td></tr>
+<tr><th scope="row">7 · 普通自动组</th><td>飞鸟云和喵子的自动组都清除了手动固定。保留各自订阅及其他策略组选择。</td></tr>
+<tr><th scope="row">8 · 规则清理</th><td>合并 306 条后置重复条件，替换 4 条旧规则并加入 22 条明确规则。保留 YouTube 专用规则和 OpenAI 域名优先顺序。运行时另有一条 Ubuntu 直连规则。</td></tr>
+<tr><th scope="row">9 · 本机记录</th><td>用户服务约每 10 秒采样选路和健康变化，识别 Agy 的地区拒绝、EOF、超时等异常。日志仅存本机，单个文件约 1 MiB，另保留 3 个副本。</td></tr>
+</tbody>
+</table>
+</section>
+<section>
+<h2>验证结果</h2>
+<p><strong>本机核对</strong>　卡片名和配置文件已同步为 v9。第一次加载时运行设置比对有差异，自动回退后重载验证通过。美国10 的三次检查间隔为 59.8 和 60.0 秒。记录服务已启用，4 项测试通过。</p>
+<p><strong>故障模拟</strong>　在独立内核中停掉模拟的美国10 后，新 Gemini 连接改经模拟的美国 D，两次都收到 HTTP 200。模拟使用加速探测，实际切换速度受健康检查和重连时机影响。</p>
+<p><strong>分流验证</strong>　使用本机订阅副本时，Google AI 经过美国10，OAuth 和 Cloud Code 空请求均得到预期响应。同一 TLS 连接连续 6 次成功。YouTube、ChatGPT、GitHub、国内流量和本地直连均符合既有分组。</p>
+<p><strong>实际回答</strong>　10:48 通过本机 TUN 验证，Neon Low 经自动组选择的喵子美国 D 返回 <code>OK</code>。请求完成时自动组已切回美国10。两次切换均被本地服务记录。</p>
+</section>
+<section>
+<h2>再次掉线时</h2>
+<p>运行 <code>python3 src/monitor_routing.py --once</code> 查看当前策略链和固定选项。对照同一时段的节点切换、健康事件和 Agy 错误类别。采样可能错过短暂变化，单凭当前节点无法确定历史请求的出口。</p>
+<p>60 秒是检查周期。连接切换影响后续新请求，已经断开的对话需要重试。端点可达也不能保证每次模型调用都通过地区检查。</p>
+</section>
+<footer>
+<a href="../../version/双订阅分流-v9.yaml">v9 配置</a> ·
+<a href="../runs/20261212-1039-v9/run.md">验证记录</a> ·
+<a href="../../README.md">本机服务与日志</a> ·
+<a href="../../docs/project-status.md">当前状态</a> ·
+<a href="../../docs/discussion-log.md">讨论记录</a>
+</footer>
+</main></body>
+</html>

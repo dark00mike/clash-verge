@@ -1,8 +1,8 @@
 # 当前项目状态
 
-- 项目按需设计和保存 Clash Verge 策略组及分流方案。
-- 最近更新为 2026-12-09 10:40（Asia/Shanghai）。对应讨论 `20261209-1040-remove-agy-stable-group`。
-- 当前默认和本机运行方案为 [双订阅分流 v8](../version/双订阅分流-v8.yaml)，活动卡片显示 `双订阅分流-v8`。
-- 已从方案及本机运行内核删除 `Antigravity 美国稳态主备` 策略组。`Antigravity` 默认指向 `Antigravity 美国自动`（候选 `美国10`、喵子 `🇺🇸 美国 🄳`、`🇺🇸 美国 🄼`），手动选项保留 `美国10`、`日本15` 与喵子 `🇺🇸 美国 🄼`、`🇺🇸 美国 🄳`、`🇺🇸 美国 🄲`；本机当前手动保留选中 `🇺🇸 美国 🄳`。
-- `verge-mihomo -t`（仓库、本机数据目录及 Clash Verge 全合并模拟）与隔离验证 8 个阶段全部通过；本机 Clash Verge 已重载生效（`session generation 52`），线上 TUN 经 `agy-node` 实测出口 `179.255.150.157`（US / LAX）。
-- 当前校验入口见 [README](../README.md)。证据见 [本轮汇报](../outputs/reports/20261209-1040-remove-agy-stable-group.html)和 [讨论记录](discussion-log.md)。
+- 最近更新为 2026-12-12 10:49（Asia/Shanghai）。对应讨论 `20261212-1039-v9`。
+- 当前默认和本机运行方案为 [双订阅分流 v9](../version/双订阅分流-v9.yaml)。活动卡片名为 `双订阅分流-v9`，活动配置与仓库文件一致，内核有 7,547 条规则。
+- `Antigravity` 持久选择为 `Antigravity 美国自动`。Agy、飞鸟云和喵子的自动组都已清除固定选择。Agy 仍含美国10、喵子美国 D 和美国 M，探测间隔为 60 秒，容差 150 毫秒。日本15 和美国 C 仅供 Agy 手选。
+- Gemini、NotebookLM、Code Assist 的相关登录和模型接口共用 Agy。保留 YouTube、ChatGPT、普通代理和国内流量的业务分工。v9 以两套订阅分别做隔离验证，各通过 67 项检查。
+- **仍有地区拒绝风险。** 本轮 Neon Low 四次短句测试中，喵子美国 D 在隔离环境和本机 TUN 均返回 `OK`，美国10 和美国 M 各遇一次 Google 地区拒绝。健康检查能发现传输异常，不能自动剔除地区受限的出口。按本次范围未更改候选池。
+- 本机只读记录服务 `clash-routing-monitor.service` 已启用。查看事件、服务状态及停用方式见 [README](../README.md#本机故障记录)。另见 [验证记录](../outputs/runs/20261212-1039-v9/run.md)、[离线汇报](../outputs/reports/20261212-1039-v9.html)及 [讨论记录](discussion-log.md)。

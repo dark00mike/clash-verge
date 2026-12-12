@@ -105,3 +105,13 @@
   - `python3 -B src/verify_antigravity_routing.py version/双订阅分流-v8.yaml` 全部 8 个阶段 100% 通过（隔离环境下默认走 `Antigravity 美国自动` → `🇺🇸 美国 🄼` 出口 `23.19.231.155` US，OAuth 空 POST 400、Cloud Code 空 POST 401、纯 IP SNI 嗅探、持久 TLS 6/6 无 EOF、`youtubei.googleapis.com` 保持走 `📺 YouTube`）；
   - 本机 Clash Verge 重载校验通过（`session generation 52`），运行内核 `/proxies` 确认已无 `Antigravity 美国稳态主备`，`Antigravity` 选项为 `['Antigravity 美国自动', '美国10', '日本15', '🇺🇸 美国 🄼', '🇺🇸 美国 🄳', '🇺🇸 美国 🄲']`，本机 TUN `agy-node` 实测出口 `179.255.150.157`（US / LAX）。
 - [本轮 HTML 汇报](../outputs/reports/20261209-1040-remove-agy-stable-group.html)
+
+## 20261212-1039-v9 · 恢复自动选路并记录本机异常
+
+- 2026-12-12 10:39 开始（Asia/Shanghai）。本机检查发现 Agy 顶层直指美国 D，内层也固定优先 D。故障时内层已切换，实际新请求仍走 D。用户要求落实优化清单第 1、2、6、7、8、9 项。本次取代上轮 v8 默认版本和保留手选 D 的决定。
+- 新增 [双订阅分流 v9](../version/双订阅分流-v9.yaml)。将顶层持久选择设为美国自动，清除 Agy、飞鸟云、喵子自动组的固定节点。四个 Agy 节点来源和美国自动组改为 60 秒检查一次。继续使用原有美国10、D、M 三候选，不恢复稳态主备或日本自动节点。未调整大流量业务归属和 ChatGPT 测速。
+- Gemini、NotebookLM、Code Assist、相关 Google AI 接口和登录走 Agy。普通 Google API 由各应用或通用分流处理，保留 YouTube 例外和 OpenAI 域名优先级。合并 306 条重复条件，替换 4 条旧规则，新增 22 条具体规则，方案净减少 288 条。
+- 用 Clash Verge 原生流程重新激活配置，第一次运行设置核对遇到差异，自动回退。重新加载并核对通过，卡片更名为 `双订阅分流-v9`。确认内核、合并配置、活动文件和持久选择一致，实际探测约每 60 秒一次。隔离环境验证新连接在节点故障后切换，两套 v9 订阅校验各 67 项通过，v8 回归 53 项通过。
+- 启用本机只读用户服务，约每 10 秒采样策略链和节点健康状态，跟踪 Agy 新增错误并归类。4 项自动化测试和服务重启验证通过。日志留在本机。真实观测到美国10 切到 D，随后切回美国10。
+- 仍需区分传输健康与地区资格。Neon Low 的 4 次短句验证中，D 隔离和本机 TUN 均返回 `OK`，美国10 和 M 各收到一次地区拒绝。保留此次指定的自动选路和节点池，后续如筛选候选应按实际模型生成复测。
+- [验证记录](../outputs/runs/20261212-1039-v9/run.md) · [本轮 HTML 汇报](../outputs/reports/20261212-1039-v9.html)
