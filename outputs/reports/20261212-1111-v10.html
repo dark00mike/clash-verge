@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>双订阅分流 v10 · Agy 美国自动六节点</title>
+<style>
+:root{color-scheme:light;--ink:#142f39;--muted:#526671;--teal:#006d65;--line:#d1e1e0}
+*{box-sizing:border-box}body{margin:0;background:#eff5f5;color:var(--ink);font:16px/1.72 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:960px;margin:34px auto;padding:38px 46px;background:#fff;border-radius:16px;border:1px solid var(--line)}
+header{border-top:5px solid var(--teal);padding-top:20px}h1,h2{line-height:1.4}h1{margin:6px 0 16px;font-size:32px}h2{font-size:20px;margin:30px 0 10px}
+.meta,footer{font-size:14px;color:var(--muted)}a{color:var(--teal);text-underline-offset:3px}
+.summary{border-left:4px solid var(--teal);padding:14px 19px;background:#edf8f6}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);margin:20px 0;gap:12px}.metrics div{border:1px solid var(--line);border-radius:10px;padding:14px;color:var(--muted)}
+.metrics b{display:block;color:var(--teal);font-size:24px;letter-spacing:-.4px}p{margin:7px 0}code{font-size:.92em;overflow-wrap:anywhere;background:#f0f4f6;padding:2px 4px;border-radius:4px}
+table{border-collapse:collapse;width:100%;text-align:left}th,td{border-bottom:1px solid var(--line);padding:10px;vertical-align:top}thead{background:#f4f8f8}tbody th{width:27%}footer{margin-top:28px;border-top:1px solid var(--line);padding-top:14px}
+@media(max-width:660px){main{margin:0;padding:20px 16px;border:0}h1{font-size:25px}.metrics{grid-template-columns:1fr;gap:6px}.metrics div{padding:8px 12px}.metrics b{font-size:20px}td,th{padding:8px}}
+@media print{body{background:white}main{border:none;margin:0;padding:0}tr,section{break-inside:avoid}}
+</style>
+</head>
+<body><main>
+<header>
+<div class="meta">Clash Verge · 2026-12-12 · Asia/Shanghai · 20261212-1111-v10</div>
+<h1>v10 已启用六个美国自动候选</h1>
+<div class="summary">
+<p><strong>本机自动选中美国11，Neon Low 返回 <code>OK</code>。</strong> 在 11:12:41 到 11:12:50 的测试中，新连接经过 TUN、Antigravity 和美国自动组，运行内核记录了实际出口。</p>
+<p>喵子美国 C 保留手选。原自动组的美国10 和喵子美国 M 已移出自动池，两者与日本15 仍供手选。</p>
+</div>
+</header>
+<div class="metrics">
+<div><b>5 + 1 条</b>飞鸟云与喵子候选</div>
+<div><b>60 秒</b>Cloud Code 探测周期</div>
+<div><b>12 / 12</b>两轮健康探测成功</div>
+</div>
+<section>
+<h2>本机内核读回的自动组</h2>
+<p>按界面候选顺序列出。使用完整名称匹配，<code>美国01-hy2</code> 不会进入自动组。切换容差沿用 150 毫秒，当前没有手动固定节点。</p>
+<div style="overflow-x:auto"><table>
+<thead><tr><th>订阅</th><th>节点</th><th>第一轮</th><th>第二轮</th><th>间隔</th><th>成功</th></tr></thead>
+<tbody>
+<tr><th scope="row">飞鸟云</th><td>美国11</td><td>11:12:39</td><td>11:13:39</td><td>59.53 秒</td><td>2 / 2</td></tr>
+<tr><th scope="row">飞鸟云</th><td>美国08</td><td>11:12:39</td><td>11:13:39</td><td>59.53 秒</td><td>2 / 2</td></tr>
+<tr><th scope="row">飞鸟云</th><td>美国01</td><td>11:12:39</td><td>11:13:39</td><td>59.57 秒</td><td>2 / 2</td></tr>
+<tr><th scope="row">飞鸟云</th><td>美国06</td><td>11:12:41</td><td>11:13:40</td><td>58.67 秒</td><td>2 / 2</td></tr>
+<tr><th scope="row">飞鸟云</th><td>美国07</td><td>11:12:40</td><td>11:13:39</td><td>59.08 秒</td><td>2 / 2</td></tr>
+<tr><th scope="row">喵子</th><td>🇺🇸 美国 🄳</td><td>11:12:41</td><td>11:13:39</td><td>58.01 秒</td><td>2 / 2</td></tr>
+</tbody></table></div>
+<p class="meta">时间显示至秒，间隔按原始时间戳计算。网络响应耗时会影响探测完成时间。</p>
+</section>
+<section>
+<h2>生效范围与验证</h2>
+<p>活动卡片为 <code>双订阅分流-v10</code>，订阅配置与版本文件字节一致。复核客户端保存的顶层选择、运行内核中的六个候选，以及喵子美国 C 的手选入口。</p>
+<p>原有分流规则、其他业务组、TUN 和系统代理设置保持不变。OAuth 与 Cloud Code 的空请求分别返回预期的 400 和 401。故障记录服务仍在运行。</p>
+<p>本机订阅副本在隔离环境通过 69 项检查。手动选中喵子美国 C 后，六个自动候选和自动模式均保持不变。</p>
+<p>仓库留档订阅首次查询 Cloudflare 地区时超时，使用相同命令重跑后 69 项全部通过。11:14:44，本机记录到从美国11 自动切换至喵子美国 D。</p>
+</section>
+<section>
+<h2>使用提示</h2>
+<p>保留顶层的“Antigravity 美国自动”即可自动选择线路。若临时改选喵子美国 C，使用后切回美国自动即可。健康检查判断网络可达性，Google 地区资格仍可能变化。</p>
+<p>本次上线只对实际选中的美国11 发起了一次模型请求。六个候选的两轮生成结果见<a href="../runs/20261212-1053-google-us/run.md">之前的美国节点实测</a>。</p>
+</section>
+<footer>
+<a href="../../version/双订阅分流-v10.yaml">v10 配置</a> ·
+<a href="../runs/20261212-1111-v10/run.md">上线验证</a> ·
+<a href="../../version/双订阅分流-v9.yaml">v9 对照</a> ·
+<a href="../../docs/project-status.md">当前状态</a> ·
+<a href="../../docs/discussion-log.md">讨论记录</a>
+</footer>
+</main></body>
+</html>

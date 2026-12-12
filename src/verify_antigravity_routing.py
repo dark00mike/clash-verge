@@ -5,7 +5,7 @@ Zero side-effects on the running system Clash Verge service (uses isolated temp 
 
 Usage:
     python3 src/verify_antigravity_routing.py [yaml_file] [--generation-model MODEL]
-Default yaml_file: version/双订阅分流-v9.yaml
+Default yaml_file: version/双订阅分流-v10.yaml
 """
 
 import argparse
@@ -28,20 +28,25 @@ import urllib.request
 import yaml
 
 WORKSPACE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_CONFIG = "version/双订阅分流-v9.yaml"
+DEFAULT_CONFIG = "version/双订阅分流-v10.yaml"
 OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 CLOUD_CODE_URL = "https://daily-cloudcode-pa.googleapis.com"
 FEINIAOYUN_ANTIGRAVITY_NODES = ["美国10", "日本15"]
-US_AUTO_CANDIDATES = ["美国10", "🇺🇸 美国 🄳", "🇺🇸 美国 🄼"]
+V7_US_AUTO_CANDIDATES = ["美国10", "🇺🇸 美国 🄳", "🇺🇸 美国 🄼"]
+V10_FEINIAOYUN_US_AUTO_CANDIDATES = ["美国11", "美国08", "美国01", "美国06", "美国07"]
 ANTIGRAVITY_CANDIDATES = {
     4: ["美国06", "美国02", "美国04", "美国07", "美国08", "🇺🇸 美国 🄼", "🇺🇸 美国 🄳"],
     5: ["🇺🇸 美国 🄼"],
     6: FEINIAOYUN_ANTIGRAVITY_NODES,
-    7: US_AUTO_CANDIDATES,
-    8: US_AUTO_CANDIDATES,
-    9: US_AUTO_CANDIDATES,
+    7: V7_US_AUTO_CANDIDATES,
+    8: V7_US_AUTO_CANDIDATES,
+    9: V7_US_AUTO_CANDIDATES,
+    10: [*V10_FEINIAOYUN_US_AUTO_CANDIDATES, "🇺🇸 美国 🄳"],
 }
 V7_MANUAL_CANDIDATES = [*FEINIAOYUN_ANTIGRAVITY_NODES, "🇺🇸 美国 🄳", "🇺🇸 美国 🄼", "🇺🇸 美国 🄲"]
+V10_FEINIAOYUN_CANDIDATES = [*FEINIAOYUN_ANTIGRAVITY_NODES, *V10_FEINIAOYUN_US_AUTO_CANDIDATES]
+V10_MANUAL_CANDIDATES = [*V7_MANUAL_CANDIDATES, *V10_FEINIAOYUN_US_AUTO_CANDIDATES]
+V10_AUTO_PROVIDERS = {"antigravity-feiniaoyun", "antigravity-miaoz-direct"}
 MIHOMO_BIN = "/usr/bin/verge-mihomo"
 AGY_NODE_BIN = "/home/mike/.config/Antigravity/bin/agy-node"
 MIXED_PORT = 28797
@@ -90,6 +95,31 @@ def rule_match_key(rule):
     elif kind in {"IP-CIDR", "IP-CIDR6"}:
         matcher = ipaddress.ip_network(matcher, strict=False)
     return kind, matcher, *modifiers
+
+
+def detect_layout(yaml_path, groups):
+    version_match = re.fullmatch(r"双订阅分流-v([2-9]|10)\.yaml", os.path.basename(yaml_path))
+    if version_match:
+        return int(version_match[1])
+
+    selector = groups.get("Antigravity", {})
+    stable = groups.get("Antigravity 美国稳态主备", {})
+    auto = groups.get("Antigravity 美国自动", {})
+    providers = selector.get("use", [])
+    options = selector.get("proxies", [])
+    if "antigravity-feiniaoyun" in providers and options == ["Antigravity 美国自动"] and not stable:
+        if auto.get("interval") == 60:
+            return 10 if set(auto.get("use", [])) == V10_AUTO_PROVIDERS else 9
+        return 8
+    if "antigravity-feiniaoyun" in providers and options == ["Antigravity 美国稳态主备", "Antigravity 美国自动"]:
+        return 7
+    if providers == ["antigravity-feiniaoyun"] and "飞鸟云美国专线" in options:
+        return 6
+    if "filter" in selector:
+        return 5
+    if "filter" in stable:
+        return 4
+    return None
 
 
 def matches_antigravity_chain(chain, candidates):
@@ -348,23 +378,9 @@ def main():
     stable_cfg = groups.get("Antigravity 美国稳态主备", {})
     auto_cfg = groups.get("Antigravity 美国自动", {})
     has_stable_group = bool(stable_cfg)
-    version_match = re.fullmatch(r"双订阅分流-v([2-9])\.yaml", os.path.basename(yaml_path))
-    layout = int(version_match[1]) if version_match else None
-    if layout is None:
-        selector_providers = selector_cfg.get("use", [])
-        selector_groups = selector_cfg.get("proxies", [])
-        if "antigravity-feiniaoyun" in selector_providers and selector_groups == ["Antigravity 美国自动"] and not stable_cfg:
-            layout = 9 if auto_cfg.get("interval") == 60 else 8
-        elif "antigravity-feiniaoyun" in selector_providers and selector_groups == ["Antigravity 美国稳态主备", "Antigravity 美国自动"]:
-            layout = 7
-        elif selector_providers == ["antigravity-feiniaoyun"] and "飞鸟云美国专线" in selector_groups:
-            layout = 6
-        elif "filter" in selector_cfg:
-            layout = 5
-        elif "filter" in stable_cfg:
-            layout = 4
+    layout = detect_layout(yaml_path, groups)
     expected_candidates = ANTIGRAVITY_CANDIDATES.get(layout)
-    if layout == 9:
+    if layout in (9, 10):
         configured_providers = cfg.get("proxy-providers", {})
         health_intervals = {
             name: configured_providers.get(name, {}).get("health-check", {}).get("interval")
@@ -378,6 +394,11 @@ def main():
         )
         rule_keys = [rule_match_key(rule) for rule in cfg.get("rules", [])]
         check(len(rule_keys) == len(set(rule_keys)), "Route list has no repeated matching conditions")
+    if layout == 10:
+        check(
+            set(auto_cfg.get("use", [])) == V10_AUTO_PROVIDERS and auto_cfg.get("tolerance") == 150,
+            "Antigravity automatic group uses only Feiniaoyun and Miaoz Direct with 150 ms tolerance",
+        )
 
     # ------------------------------------------------------------------
     # 2. Launch isolated runtime Mihomo instance
@@ -460,8 +481,11 @@ def main():
                 check(mz_d == ["🇺🇸 美国 🄳"], f"antigravity-miaoz-direct strictly contains DMIT US node: {mz_d}")
                 check(mz_m == ["🇺🇸 美国 🄼"], f"antigravity-miaoz-transit strictly contains transit US node: {mz_m}")
                 check(mz_c == ["🇺🇸 美国 🄲"], f"antigravity-miaoz-cf strictly isolates CF US node: {mz_c}")
-                if layout in (6, 7, 8, 9):
-                    check(sorted(fn_candidates) == sorted(FEINIAOYUN_ANTIGRAVITY_NODES), f"Feiniaoyun provider candidates: {fn_candidates}")
+                if layout in (6, 7, 8, 9, 10):
+                    expected_fn_candidates = (
+                        V10_FEINIAOYUN_CANDIDATES if layout == 10 else FEINIAOYUN_ANTIGRAVITY_NODES
+                    )
+                    check(sorted(fn_candidates) == sorted(expected_fn_candidates), f"Feiniaoyun provider candidates: {fn_candidates}")
                 else:
                     check(fn_candidates and all("美国" in n for n in fn_candidates), f"antigravity-feiniaoyun has {len(fn_candidates)} US-only nodes")
                 check(len(ag_options) == len(set(ag_options)), f"Antigravity group has zero duplicate entries (count={len(ag_options)})")
@@ -563,16 +587,17 @@ def main():
                     )
                     dedicated_groups = [name for name in ("飞鸟云美国专线", "喵子美国专线") if name in proxies]
                     check(not dedicated_groups, f"Dedicated Antigravity groups present: {dedicated_groups}")
-                elif layout in (8, 9):
+                elif layout in (8, 9, 10):
                     expected_selectors = ["Antigravity 美国自动"]
+                    manual_candidates = V10_MANUAL_CANDIDATES if layout == 10 else V7_MANUAL_CANDIDATES
                     check(
                         ag_options[:len(expected_selectors)] == expected_selectors
-                        and sorted(ag_options[len(expected_selectors):]) == sorted(V7_MANUAL_CANDIDATES),
+                        and sorted(ag_options[len(expected_selectors):]) == sorted(manual_candidates),
                         f"Antigravity manual options: {ag_options}"
                     )
                     removed_groups = [name for name in ("Antigravity 美国稳态主备", "飞鸟云美国专线", "喵子美国专线") if name in proxies]
                     check(not removed_groups, f"Removed Antigravity groups still present: {removed_groups}")
-                    if layout == 9:
+                    if layout in (9, 10):
                         for name in ("Antigravity 美国自动", "自动选择", "♻️ 自动选择"):
                             group = proxies.get(name, {})
                             check(
@@ -587,7 +612,7 @@ def main():
                 check("美国" in (proxies.get("Antigravity 美国自动", {}).get("now") or ""), "Antigravity 美国自动 selected live US node")
 
             check("DIRECT" not in ag_options, "Antigravity group has NO DIRECT option")
-            if layout not in (6, 7, 8, 9):
+            if layout not in (6, 7, 8, 9, 10):
                 check(
                     not any(k in x for x in ag_options for k in ("香港", "日本", "狮城", "台湾", "英国", "德国", "印度", "土国")),
                     "Antigravity group has ZERO non-US nodes"
@@ -707,7 +732,7 @@ def main():
                 "autopush-cloudcode-pa.googleapis.com",
                 "businessaicode.us.rep.googleapis.com",
             ]
-            if layout == 9:
+            if layout in (9, 10):
                 route_only_hosts.extend([
                     "gemini.google.com",
                     "notebooklm.google",
@@ -809,7 +834,7 @@ def main():
                 ("https://www.baidu.com", "www.baidu.com", "🎯 国内流量"),
                 ("https://www.todesk.com", "www.todesk.com", "🎯 国内流量"),
             ]
-            if layout == 9:
+            if layout in (9, 10):
                 non_reg.append(("https://safebrowsing.googleapis.com", "safebrowsing.googleapis.com", "🚀 代理节点"))
             for url, needle, expected_group in non_reg:
                 rc, code, err = run_curl(url, proxy_url, timeout=10, head_only=True)
@@ -819,7 +844,7 @@ def main():
                 check(ok, f"Non-regression {needle} -> expected '{expected_group}' | got chain={matched[0]['chain'] if matched else 'NONE'} (HTTP {code})")
 
             # Verify alternate / manual Antigravity selector choices.
-            if layout in (8, 9):
+            if layout in (8, 9, 10):
                 selected_auto_now = proxies.get("Antigravity 美国自动", {}).get("now")
                 option_checks = [(selected_auto_now, [selected_auto_now])] if selected_auto_now else []
             else:
@@ -841,6 +866,17 @@ def main():
                     and route is not None and matches_antigravity_chain(route["chain"], candidates),
                     f"Antigravity option {option} verified US exit: ip={exit_info.get('ip')} loc={exit_info.get('loc')} chain={route['chain'] if route else 'NONE'}"
                 )
+            if layout == 10:
+                manual_cf = "🇺🇸 美国 🄲"
+                ctrl_put(selector_path, {"name": manual_cf})
+                auto_after = ctrl_get("/proxies/" + urllib.parse.quote("Antigravity 美国自动"))
+                check(
+                    ctrl_get(selector_path).get("now") == manual_cf
+                    and auto_after.get("all") == expected_candidates
+                    and auto_after.get("fixed") == "",
+                    "Miaoz US C can be selected manually and remains outside automatic selection",
+                )
+                ctrl_put(selector_path, {"name": "Antigravity 美国自动"})
 
         finally:
             local_srv.shutdown()

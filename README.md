@@ -18,7 +18,8 @@
 
 ## 策略组方案
 
-- [双订阅分流 v9](version/双订阅分流-v9.yaml)是当前默认方案。Antigravity、Gemini、NotebookLM 及相关登录和模型接口共用 `Antigravity` 组。美国自动每 60 秒检查一次 Cloud Code，候选仍为飞鸟云 `美国10`、喵子 `🇺🇸 美国 🄳` 和 `🇺🇸 美国 🄼`。日本15 和喵子美国 C 仍只供 Agy 手动选择。普通 Google API 按应用或通用规则分流，YouTube API 有独立规则。
+- [双订阅分流 v10](version/双订阅分流-v10.yaml)是当前默认方案。`Antigravity 美国自动` 只包含飞鸟云 `美国11`、`美国08`、`美国01`、`美国06`、`美国07` 和喵子 `🇺🇸 美国 🄳`。顶层保留这六个节点及原有手选项，其中喵子 `🇺🇸 美国 🄲`、`🇺🇸 美国 🄼`、飞鸟云 `美国10`、`日本15` 只供手选。名单依据见 [Google AI 逐节点实测](outputs/runs/20261212-1053-google-us/run.md)。
+- [双订阅分流 v9](version/双订阅分流-v9.yaml)保留对照。Antigravity、Gemini、NotebookLM 及相关登录和模型接口共用 `Antigravity` 组。普通 Google API 按应用或通用规则分流，YouTube API 有独立规则。v10 沿用这些规则。
 - [双订阅分流 v8](version/双订阅分流-v8.yaml)保留对照。移除 `Antigravity 美国稳态主备`，默认选择 `Antigravity 美国自动`。
 - [双订阅分流 v7](version/双订阅分流-v7.yaml)保留对照。Antigravity 美国稳态主备顺序为 `美国10`、喵子 `🇺🇸 美国 🄳`、`🇺🇸 美国 🄼`。美国自动使用同一批候选。
 - [双订阅分流 v6](version/双订阅分流-v6.yaml)保留对照，主备为 `美国10`、`日本15`。
@@ -33,7 +34,7 @@
 
 导入或重载后，检查 `Antigravity` 顶层选中了 `Antigravity 美国自动`。在美国自动、飞鸟云的 `自动选择` 和喵子的 `♻️ 自动选择` 内保留自动模式。手动点击具体节点可能再次固定该组。客户端会记住选择，导入 YAML 时原来保存的选择可能继续生效。
 
-美国自动保留 150 毫秒切换容差。健康检查用于判断 Cloud Code 的可达性，服务端地区资格和实际模型生成需要另行验证。切换影响新连接，已经中断的请求需要重试。
+美国自动每 60 秒检查一次 Cloud Code，保留 150 毫秒切换容差。节点按名称精确匹配，`美国01-hy2` 不会被当成 `美国01`。健康检查用于判断 Cloud Code 的可达性，服务端地区资格和实际模型生成需要另行验证。切换影响新连接，已经中断的请求需要重试。
 
 ## 本机校验
 
@@ -41,7 +42,7 @@
 
 ```bash
 python3 src/verify_antigravity_routing.py
-python3 src/verify_antigravity_routing.py version/双订阅分流-v9.yaml
+python3 src/verify_antigravity_routing.py version/双订阅分流-v10.yaml
 ```
 
 如需验证 Google 模型实际生成，先登录 `agy`，然后运行以下命令。检查会用当前账号向模型发送一次固定测试短句。

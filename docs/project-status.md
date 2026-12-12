@@ -1,8 +1,7 @@
 # 当前项目状态
 
-- 最近实测为 2026-12-12 10:58（Asia/Shanghai）。对应讨论 `20261212-1053-google-us`，运行方案沿用 `20261212-1039-v9`。
-- 当前默认和本机运行方案为 [双订阅分流 v9](../version/双订阅分流-v9.yaml)。活动卡片名为 `双订阅分流-v9`，活动配置与仓库文件一致，内核有 7,547 条规则。
-- `Antigravity` 持久选择为 `Antigravity 美国自动`。Agy、飞鸟云和喵子的自动组都已清除固定选择。Agy 仍含美国10、喵子美国 D 和美国 M，探测间隔为 60 秒，容差 150 毫秒。日本15 和美国 C 仅供 Agy 手选。
-- Gemini、NotebookLM、Code Assist 的相关登录和模型接口共用 Agy。保留 YouTube、ChatGPT、普通代理和国内流量的业务分工。v9 以两套订阅分别做隔离验证，各通过 67 项检查。
-- **最新美国节点实测。** 飞鸟云的美国01、美国06、美国07、美国08、美国11，以及喵子的美国 D 和美国 C，两轮均使用确认的美国出口，且 Neon Low 两次回复 OK。 当前 v9 的美国自动组中，只有喵子美国 D 两轮通过。飞鸟云美国10 和喵子美国 M 首轮均被 Google 拒绝。喵子美国 C 仅供手选，补测成功但较慢。其余 5 条通过的飞鸟云线路尚未列入 Agy 选项。 测试未改动配置。详见 [逐节点记录](../outputs/runs/20261212-1053-google-us/run.md)和 [本轮汇报](../outputs/reports/20261212-1053-google-us.html)。
-- 本机只读记录服务 `clash-routing-monitor.service` 已启用。查看事件、服务状态及停用方式见 [README](../README.md#本机故障记录)。另见 [验证记录](../outputs/runs/20261212-1039-v9/run.md)、[离线汇报](../outputs/reports/20261212-1039-v9.html)及 [讨论记录](discussion-log.md)。
+- 最近更新为 2026-12-12 11:14（Asia/Shanghai）。对应讨论 `20261212-1111-v10`。默认方案为 [双订阅分流 v10](../version/双订阅分流-v10.yaml)。本机活动卡片显示 `双订阅分流-v10`，配置与仓库文件一致。
+- `Antigravity` 已保存为 `Antigravity 美国自动`。自动组无固定选择，精确包含飞鸟云 `美国11`、`美国08`、`美国01`、`美国06`、`美国07` 及喵子 `🇺🇸 美国 🄳`。美国01-hy2 不在组内。喵子美国 C、美国 M、飞鸟云美国10 和日本15 只供 Agy 手选。
+- Cloud Code 检查周期为 60 秒，切换容差为 150 毫秒。六个候选通过上线后的两轮探测。11:12 本机 TUN 实测经过美国自动选中的美国11，Neon Low 返回 `OK`。已使用本机订阅副本完成隔离校验，69 项通过。
+- 继续使用 v9 的 7,546 条分流规则，另有一条客户端 Ubuntu 直连规则。Antigravity、Gemini 和 NotebookLM 仍共用 Agy。只读记录服务 `clash-routing-monitor.service` 运行中，操作方法见 [README](../README.md#本机故障记录)。
+- 本次的 [验证记录](../outputs/runs/20261212-1111-v10/run.md)、[离线汇报](../outputs/reports/20261212-1111-v10.html)和 [讨论记录](discussion-log.md)已关联。候选来自 [美国节点实测](../outputs/runs/20261212-1053-google-us/run.md)。测速无法保证 Google 后续每次生成都接受同一出口。
